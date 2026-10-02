@@ -1,2 +1,90 @@
-# sdtf
-Sistemas Distribuídos e Tolerantes a Falhas: Comunicação Confiável Inter-processos
+# Comunicação Confiável Inter-processos
+
+Trabalho prático (Parte 1) da disciplina INF01085 – Sistemas Distribuídos e Tolerantes a Falhas (UFRGS, 2026/1). O projeto implementa, em Python 3 e usando exclusivamente sockets UDP, um serviço distribuído de soma de números inteiros: vários clientes enviam números ao servidor, que os soma a uma variável acumuladora e responde a cada requisição com o resultado parcial.
+
+O serviço funciona em duas fases:
+
+* Fase de _descoberta_: o cliente recém-iniciado envia uma mensagem `DESCOBERTA` em broadcast para descobrir o endereço em que o servidor escuta. O servidor responde em unicast e registra o cliente em sua tabela de participantes.
+* Fase de _processamento_: o cliente envia mensagens `REQUISIÇÃO`, uma por vez, contendo um identificador e um número inteiro. O servidor soma o valor ao acumulador e responde com um _ack_ contendo o resultado parcial. O cliente só envia a próxima requisição após receber o ack da anterior; se não receber, reenvia após um timeout.
+
+## Subserviços
+
+* **Descoberta:** identifica o endereço IPv4 do servidor (assume-se o mesmo segmento de rede, com sockets UDP em modo broadcast).
+* **Processamento:** servidor recebe as requisições, soma o número ao acumulador e envia as respostas.
+* **Interface:** exibe as mensagens de envio/reenvio de requisições e de recebimento de respostas (cliente), e as de recebimento/resultado do processamento (servidor), além de sinalizar mensagens duplicadas ou fora de ordem.
+
+Cada requisição é formada por um identificador (começa em 1 e é incrementado de 1 a cada nova requisição) e um inteiro positivo lido da entrada padrão. O servidor verifica se o identificador recebido é o próximo esperado; se for, processa a requisição e responde. Se for duplicado (já processado) ou maior que o esperado (indicando perda de requisição anterior), o servidor responde com um ACK contendo o último identificador processado. Se o cliente não receber resposta dentro do timeout, reenvia a mensagem (ex: 3 RTTs, 10 ms). **Nenhuma nova requisição é enviada antes do ack da anterior**.
+
+## Implementação do servidor
+
+O servidor mantém duas estruturas **apenas em memória** (a persistência por replicação ficará para a Etapa 2). Os acessos devem ser sincronizados para manter a consistência. Todos os valores de soma devem usar inteiros sem sinal de 64 bits.
+
+**Tabela de clientes** (uma entrada por cliente, criada na descoberta com campos zerados):
+
+| Campo | Descrição |
+|---|---|
+| `address` | Endereço IP do cliente |
+| `last_req` | Identificador da última requisição recebida e processada |
+| `last_num_reqs` | Última quantidade de requisições processadas enviada ao cliente |
+| `last_total_sum` | Último valor da soma acumulada enviado ao cliente |
+
+**Tabela de soma agregada:**
+
+| Campo | Descrição |
+|---|---|
+| `num_reqs` | Quantidade de requisições recebidas de todos os clientes |
+| `total_sum` | Valor total da soma acumulada |
+
+**Detecção de mensagens repetidas:** o campo `last_req` permite identificar duplicatas comparando-o com o identificador recebido (`id == last_req + 1` → nova; `id <= last_req` → duplicada; `id > last_req + 1` → houve perda - impossível se o cliente enviar mensagens seguintes somente após o recebimento de ACKs de mensagens já enviadas). Para reexibir a mensagem e reenviar o ack de uma duplicata sem somar novamente, os campos `last_num_reqs` e `last_total_sum` guardam a última resposta enviada ao cliente. Pode ser útil guardar também o último valor (`last_value`) recebido de cada cliente, já que a mensagem de duplicata exibe `value`.
+
+## Interface
+
+Ambos os programas são iniciados pela linha de comando, recebendo a porta UDP como parâmetro.
+
+### Servidor
+
+```
+$ python3 servidor.py <porta>
+```
+
+Ao iniciar, exibe data/hora, número de requisições e soma agregada (zerados):
+
+```
+<data> <hora> num_reqs 0 total_sum 0
+```
+
+A cada requisição recebida:
+
+```
+<data> <hora> client <ip_cliente> id_req <id> value <valor> num_reqs <n> total_sum <soma>
+```
+
+Em caso de requisição duplicada, **reexibe a última mensagem do cliente** com a marca `DUP!!`:
+
+```
+<data> <hora> client <ip_cliente> DUP!! id_req <id> value <valor> num_reqs <n> total_sum <soma>
+```
+
+### Cliente
+
+```
+$ python3 cliente.py <porta>
+```
+
+Ao concluir a descoberta, exibe data/hora e o endereço do servidor:
+
+```
+<data> <hora> server_addr <ip_servidor>
+```
+
+Em seguida, lê números da entrada padrão (um por linha, **sem exibir nenhum prompt**) e envia cada um ao servidor. Ao receber cada resposta, exibe:
+
+```
+<data> <hora> server <ip_servidor> id_req <id> value <valor> num_reqs <n> total_sum <soma>
+```
+
+O cliente usa uma thread para escrever mensagens na tela (e receber mensagens) e outra para ler a entrada do usuário (e enviar mensagens). `CTRL+C` ou `CTRL+D` encerram o processo.
+
+## Este repositório
+
+_Caminho dos arquivos principais._
