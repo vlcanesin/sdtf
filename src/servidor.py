@@ -1,5 +1,6 @@
-#!/usr/bin/env python3
-"""Servidor do serviço distribuído de soma.   Uso: python3 servidor.py <porta>"""
+# Servidor do serviço distribuído de soma.
+# Uso: python3 servidor.py <porta>
+
 import signal
 import socket
 import sys
@@ -11,46 +12,86 @@ from processamento import EstadoServidor, ProcessamentoServidor
 
 
 def main():
+    """Inicializa o servidor e gerencia o recebimento das mensagens."""
+
+    # Verifica se a porta foi informada corretamente.
     if len(sys.argv) != 2 or not sys.argv[1].isdigit():
         sys.exit('Uso: python3 servidor.py <porta>')
+
     porta = int(sys.argv[1])
 
+    # Cria um socket UDP para comunicação com os clientes.
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    # Permite reutilizar o endereço local.
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:   # buffer de recepção grande: absorve rajadas de muitos clientes
+
+    try:
+        # Aumenta o buffer de recepção para 16 MiB.
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16 * 1024 * 1024)
     except OSError:
+        # Continua caso o sistema não permita alterar o buffer.
         pass
-    sock.bind(('', porta))           # '' = 0.0.0.0: recebe unicast E broadcast
 
+    # Vincula o socket à porta informada.
+    sock.bind(('', porta))
+
+    # Inicializa o estado interno do servidor.
     estado = EstadoServidor()
+
+    # Cria a interface de monitoramento do servidor.
     ui = InterfaceServidor()
+
+    # Inicializa o serviço de descoberta de servidores.
     descoberta = DescobertaServidor(estado, sock)
+
+    # Inicializa o processamento das requisições recebidas.
     processamento = ProcessamentoServidor(estado, sock, ui)
 
-    # SIGTERM (kill) encerra de forma limpa, esvaziando a fila de saída
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    # Converte o sinal SIGTERM em uma interrupção para encerrar o servidor.
+    signal.signal(
+        signal.SIGTERM,
+        lambda *_: (_ for _ in ()).throw(KeyboardInterrupt())
+    )
 
+    # Inicia e exibe a interface do servidor.
     ui.start()
     ui.inicio()
+
+    # Armazena referências aos métodos usados no recebimento e na decodificação.
     recv = sock.recvfrom
     unpack = P.unpack
+
     try:
+        # Mantém o servidor recebendo mensagens continuamente.
         while True:
             data, addr = recv(64)
+
+            # Decodifica a mensagem recebida.
             msg = unpack(data)
+
+            # Ignora mensagens inválidas.
             if msg is None:
                 continue
+
+            # Encaminha requisições de soma para o processamento.
             if msg[0] == P.MSG_REQUISICAO:
                 processamento.tratar(addr, msg[1], msg[2])
+
+            # Encaminha mensagens de descoberta.
             elif msg[0] == P.MSG_DESCOBERTA:
                 descoberta.tratar(addr)
+
     except KeyboardInterrupt:
+        # Encerra o loop quando ocorre uma interrupção.
         pass
+
     finally:
+        # Para a interface e fecha o socket ao encerrar.
         ui.stop()
         sock.close()
 
 
+# Executa a função principal somente se o arquivo for executado diretamente.
 if __name__ == '__main__':
     main()

@@ -5,20 +5,25 @@ Garantia "exatamente uma vez": o servidor só soma a requisição cujo id é
 last_req + 1 do cliente. Duplicatas e mensagens fora de ordem NÃO alteram o
 acumulador; apenas recebem um ACK com o último id processado.
 """
+
 import socket
 import threading
 import time
 
 import protocolo as P
 
+# Define os status possíveis para o processamento de uma requisição.
 STATUS_ERRO, STATUS_NOVA, STATUS_DUP, STATUS_FORA_ORDEM = -1, 0, 1, 2
 
 
 class EntradaCliente:
-    """Uma linha da Tabela 1 (+ last_value, usado para reexibir duplicatas)."""
+    """Armazena o estado da última requisição processada de um cliente."""
+
+    # Define os atributos armazenados em cada entrada.
     __slots__ = ('last_req', 'last_num_reqs', 'last_total_sum', 'last_value')
 
     def __init__(self):
+        # Inicializa os dados do cliente sem requisições processadas.
         self.last_req = 0
         self.last_num_reqs = 0
         self.last_total_sum = 0
@@ -27,99 +32,184 @@ class EntradaCliente:
 
 class EstadoServidor:
     """
-    Tabela de clientes (Tabela 1) + soma agregada (Tabela 2), somente em memória.
-    Todo acesso é feito sob self.lock, o que mantém as tabelas consistentes
-    mesmo que na Etapa 2 passem a existir outras threads (replicação etc.).
-    Clientes são indexados por (ip, porta de origem) para permitir vários
-    clientes na mesma máquina; na tela só o IP é exibido.
+    Gerencia os dados dos clientes e os totais acumulados pelo servidor.
+    Utiliza um lock para manter os dados consistentes entre threads.
     """
 
     def __init__(self):
+        # Impede acessos simultâneos às estruturas compartilhadas.
         self.lock = threading.Lock()
+
+        # Armazena o estado de cada cliente por IP e porta de origem.
         self.clientes = {}
+
+        # Inicializa a quantidade total de requisições processadas.
         self.num_reqs = 0
+
+        # Inicializa a soma total dos valores recebidos.
         self.total_sum = 0
 
     def registrar(self, addr):
+        """Registra um cliente sem reiniciar seu estado se ele já existir."""
+
         with self.lock:
-            if addr not in self.clientes:       # retransmissão de DESCOBERTA não zera
+            # Cria uma entrada somente para clientes ainda não registrados.
+            if addr not in self.clientes:
                 self.clientes[addr] = EntradaCliente()
 
     def processar(self, addr, id_req, valor):
-        """Devolve (status, entrada, esperado). Seção crítica única e curta."""
+        """Valida a ordem da requisição e atualiza os totais quando necessário."""
+
+        # Protege a consulta e a atualização do estado compartilhado.
         with self.lock:
+            # Recupera os dados do cliente.
             e = self.clientes.get(addr)
-            if e is None:                       # cliente sem descoberta prévia
-                return STATUS_ERRO
+
+            # Rejeita clientes que ainda não foram registrados.
+            if e is None:
+                return STATUS_ERRO, None, 0
+
+            # Calcula o próximo ID esperado para esse cliente.
             esperado = e.last_req + 1
+
+            # Processa somente a próxima requisição esperada.
             if id_req == esperado:
+                # Atualiza a quantidade global de requisições.
                 self.num_reqs += 1
+
+                # Atualiza a soma global, limitando o resultado a 64 bits.
                 self.total_sum = (self.total_sum + valor) & P.MASK64
+
+                # Atualiza o estado da última requisição do cliente.
                 e.last_req = id_req
                 e.last_value = valor
                 e.last_num_reqs = self.num_reqs
                 e.last_total_sum = self.total_sum
+
+                # Informa que uma nova requisição foi processada.
                 return STATUS_NOVA, e, esperado
+
+            # Identifica requisições já processadas, sem somar novamente.
             if id_req < esperado:
                 return STATUS_DUP, e, esperado
-            # não deve ocorrer pois clientes mandam mensagens em ordem
-            return STATUS_FORA_ORDEM, e, esperado  
+
+            # Identifica requisições recebidas fora da ordem esperada.
+            return STATUS_FORA_ORDEM, e, esperado
 
 
 class ProcessamentoServidor:
+    """Processa requisições dos clientes, envia ACKs e atualiza a interface."""
+
     def __init__(self, estado, sock, ui):
+        # Armazena o estado compartilhado do servidor.
         self.estado = estado
+
+        # Prepara a função de envio de mensagens do protocolo.
         self.send = P.make_sender(sock)
+
+        # Armazena a interface para exibir os eventos.
         self.ui = ui
 
     def tratar(self, addr, id_req, valor):
+        """Processa uma requisição recebida e envia a confirmação ao cliente."""
+
+        # Valida a requisição e atualiza o estado, se necessário.
         status, e, esperado = self.estado.processar(addr, id_req, valor)
-        # ACK sempre carrega o último id processado e a soma enviada a esse cliente
-        self.send(P.pack_ack(e.last_req, e.last_num_reqs, e.last_total_sum), addr)
+
+        # Ignora requisições de clientes não registrados.
+        if status == STATUS_ERRO:
+            return
+
+        # Envia um ACK com o último ID e os totais registrados para o cliente.
+        self.send(
+            P.pack_ack(e.last_req, e.last_num_reqs, e.last_total_sum),
+            addr
+        )
+
+        # Exibe na interface os dados de uma nova requisição processada.
         if status == STATUS_NOVA:
-            self.ui.requisicao(time.time(), addr[0], status, id_req, valor,
-                               e.last_num_reqs, e.last_total_sum)
-        elif status == STATUS_DUP:      # reexibe a última mensagem do cliente
-            self.ui.requisicao(time.time(), addr[0], status, e.last_req, e.last_value,
-                               e.last_num_reqs, e.last_total_sum)
+            self.ui.requisicao(
+                time.time(), addr[0], status, id_req, valor,
+                e.last_num_reqs, e.last_total_sum
+            )
+
+        # Exibe novamente os dados da última requisição em caso de duplicata.
+        elif status == STATUS_DUP:
+            self.ui.requisicao(
+                time.time(), addr[0], status, e.last_req, e.last_value,
+                e.last_num_reqs, e.last_total_sum
+            )
+
+        # Exibe requisições recebidas fora da ordem esperada.
         else:
-            self.ui.requisicao(time.time(), addr[0], status, id_req, valor,
-                               e.last_num_reqs, e.last_total_sum, esperado)
+            self.ui.requisicao(
+                time.time(), addr[0], status, id_req, valor,
+                e.last_num_reqs, e.last_total_sum, esperado
+            )
 
 
 class ProcessamentoCliente:
-    """Stop-and-wait: uma requisição por vez, reenvio em caso de timeout."""
+    """Envia uma requisição por vez e aguarda seu ACK, repetindo em caso de timeout."""
 
     def __init__(self, sock, servidor, ui, timeout=0.010):
+        # Armazena o socket e o endereço do servidor.
         self.sock = sock
         self.servidor = servidor
         self.ip = servidor[0]
+
+        # Armazena a interface e prepara o envio de mensagens.
         self.ui = ui
         self.send = P.make_sender(sock)
+
+        # Define o primeiro ID de requisição e configura o timeout do socket.
         self.proximo_id = 1
         sock.settimeout(timeout)
 
     def enviar(self, valor):
-        """Envia 'valor' e só retorna quando o ACK correspondente chegar."""
+        """Envia um número e aguarda o ACK correspondente antes de continuar."""
+
+        # Define o ID e monta o pacote da requisição.
         id_req = self.proximo_id
         pkt = P.pack_requisicao(id_req, valor)
+
+        # Guarda a função usada para receber respostas do servidor.
         recv = self.sock.recvfrom
+
+        # Envia a requisição inicial.
         self.send(pkt, self.servidor)
+
+        # Aguarda uma resposta válida ou reenvia a requisição após timeout.
         while True:
             try:
+                # Aguarda a resposta do servidor.
                 data, addr = recv(64)
+
             except socket.timeout:
+                # Registra o timeout e reenvia a mesma requisição.
                 self.ui.timeout(self.ip, id_req, valor)
                 self.send(pkt, self.servidor)
                 continue
+
+            # Decodifica a mensagem recebida.
             msg = P.unpack(data)
+
+            # Ignora mensagens inválidas, não ACKs ou respostas de outro endereço.
             if msg is None or msg[0] != P.MSG_ACK or addr != self.servidor:
                 # self.ui.invalid_data(self.ip, id_req, valor)
                 continue
+
+            # Extrai os dados da confirmação recebida.
             _, id_ack, num_reqs, total_sum = msg
+
+            # Finaliza o envio quando recebe o ACK da requisição atual.
             if id_ack == id_req:
-                self.ui.resposta(self.ip, id_req, valor, num_reqs, total_sum)
+                self.ui.resposta(
+                    self.ip, id_req, valor, num_reqs, total_sum
+                )
+
+                # Avança para o próximo ID e encerra o método.
                 self.proximo_id = id_req + 1
                 return
-            # ACK de tentativa anterior (id menor): ignora; o timeout cuida do resto
+
+            # Ignora ACKs antigos e registra o evento na interface.
             self.ui.ack_antigo(self.ip, id_ack, id_req)
