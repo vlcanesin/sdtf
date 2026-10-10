@@ -1,116 +1,168 @@
 #!/usr/bin/env python3
 """
-Teste automático local: sobe 1 servidor e N clientes (mesma máquina), manda
-números aleatórios e confere se a soma final do servidor == soma esperada.
+Teste automático local: sobe 1 servidor e N clientes, envia números aleatórios
+e compara a soma do servidor com a soma esperada.
 
-Uso: python3 teste_local.py [clientes=4] [req_por_cliente=500] [perda=0.0]
-Ex.: python3 teste_local.py 4 500 0.2     # simula 20% de perda de pacotes
+Uso: python teste_local.py [clientes=4] [req_por_cliente=500] [perda=0.0]
+Ex.: python teste_local.py 4 500 0.2
 """
 
 import os
 import random
+import re
 import subprocess
 import sys
+import tempfile
 import time
 
-# Lê a quantidade de clientes, requisições por cliente e a taxa de perda.
 n_cli = int(sys.argv[1]) if len(sys.argv) > 1 else 4
 n_req = int(sys.argv[2]) if len(sys.argv) > 2 else 500
-perda = sys.argv[3] if len(sys.argv) > 3 else '0'
+perda = sys.argv[3] if len(sys.argv) > 3 else "0"
 
-# Escolhe uma porta aleatória para o servidor.
+if n_cli < 1 or n_req < 1:
+    raise SystemExit("A quantidade de clientes e de requisições deve ser maior que zero.")
+
 porta = str(random.randint(20000, 40000))
-
-# Configura a variável de ambiente usada para simular perdas de pacotes.
 env = dict(os.environ, SD_LOSS=perda)
-
-# Obtém o caminho do interpretador Python atual.
 py = sys.executable
+total_esperado = n_cli * n_req
 
-# Inicia o servidor e captura sua saída para análise posterior.
-srv = subprocess.Popen(
-    [py, 'servidor.py', porta],
-    stdout=subprocess.PIPE,
-    text=True,
-    env=env
-)
-
-# Aguarda brevemente a inicialização do servidor.
-time.sleep(0.5)
-
-# Inicializa a soma esperada e a lista de processos clientes.
-esperado = 0
-clis = []
-
-# Cria e executa cada cliente com números aleatórios.
-for _ in range(n_cli):
-    # Gera os números que serão enviados pelo cliente.
-    nums = [random.randint(1, 1000) for _ in range(n_req)]
-
-    # Acumula a soma esperada de todas as requisições.
-    esperado += sum(nums)
-
-    # Inicia o cliente e prepara sua entrada padrão para receber os números.
-    p = subprocess.Popen(
-        [py, 'cliente.py', porta, '127.0.0.1'],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
+# Grava a saída do servidor em arquivo, não em PIPE.
+# Assim, milhares de mensagens não enchem o buffer e bloqueiam o servidor.
+with tempfile.NamedTemporaryFile(
+    mode="w", encoding="utf-8", suffix=".log", delete=False
+) as log:
+    caminho_log = log.name
+    srv = subprocess.Popen(
+        [py, "-u", "servidor.py", porta],
+        stdout=log,
+        stderr=subprocess.STDOUT,
         text=True,
-        env=env
+        env=env,
     )
 
-    # Envia todos os números pela entrada padrão.
-    p.stdin.write('\n'.join(map(str, nums)) + '\n')
+esperado = 0
+clis = []
+t0 = None
 
-    # Fecha a entrada para sinalizar EOF e permitir o encerramento do cliente.
-    p.stdin.close()
+try:
+    # Dá tempo para o servidor abrir o socket.
+    time.sleep(0.5)
 
-    # Armazena o processo para acompanhar sua conclusão.
-    clis.append(p)
+    # Cria clientes e envia as entradas. Cada cliente deve encerrar após
+    # receber os ACKs das requisições enviadas.
+    for _ in range(n_cli):
+        nums = [random.randint(1, 1000) for _ in range(n_req)]
+        esperado += sum(nums)
 
-# Registra o instante inicial da medição.
-t0 = time.time()
+        p = subprocess.Popen(
+            [py, "cliente.py", porta, "127.0.0.1"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        clis.append(p)
+        p.stdin.write("\n".join(map(str, nums)) + "\n")
+        p.stdin.close()
 
-# Aguarda todos os clientes terminarem o processamento.
-for p in clis:
-    p.wait()
+    t0 = time.monotonic()
 
-# Calcula o tempo total de execução dos clientes.
-dt = time.time() - t0
+    # Espera todos os clientes terminarem; não assume que terminaram só
+    # porque a entrada foi fechada.
+    for p in clis:
+        try:
+            rc = p.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            raise RuntimeError(
+                "Um cliente não terminou em 60 s; pode estar aguardando ACKs."
+            )
+        if rc != 0:
+            erro = p.stderr.read() if p.stderr else ""
+            raise RuntimeError(f"Um cliente terminou com código {rc}. {erro}")
 
-# Aguarda a saída final do servidor ficar disponível.
-time.sleep(0.3)
+    dt = time.monotonic() - t0
 
-# Encerra o servidor e captura todas as mensagens exibidas.
-srv.terminate()
-saida = srv.communicate()[0].strip().splitlines()
+    # Aguarda o log do servidor confirmar que todas as requisições foram
+    # processadas. O contador num_reqs é global no servidor.
+    deadline = time.monotonic() + 5
+    linhas = []
+    padrao = re.compile(r"\bnum_reqs\s+(\d+)\s+total_sum\s+(\d+)\b")
 
-# Localiza a última requisição não duplicada registrada pelo servidor.
-ultima = [
-    l for l in saida
-    if ' client ' in l and 'DUP!!' not in l
-][-1]
+    while time.monotonic() < deadline:
+        with open(caminho_log, encoding="utf-8", errors="replace") as f:
+            linhas = f.read().splitlines()
 
-# Extrai a soma acumulada registrada nessa requisição.
-obtido = int(ultima.split()[-1])
+        confirmou_total = any(
+            (m := padrao.search(linha)) and int(m.group(1)) == total_esperado
+            for linha in linhas
+        )
+        if confirmou_total:
+            break
+        time.sleep(0.05)
 
-# Conta quantas mensagens de requisições duplicadas foram exibidas.
-dups = sum('DUP!!' in l for l in saida)
+    if not confirmou_total:
+        ultima_contagem = 0
+        for linha in linhas:
+            m = padrao.search(linha)
+            if m:
+                ultima_contagem = max(ultima_contagem, int(m.group(1)))
+        raise RuntimeError(
+            f"O servidor não confirmou {total_esperado} requisições. "
+            f"Última contagem observada: {ultima_contagem}. "
+            "Consulte o log do servidor para investigar."
+        )
 
-# Calcula a quantidade total de requisições enviadas pelos clientes.
-total = n_cli * n_req
+    # Usa a soma da linha em que o contador global atingiu o total esperado.
+    soma_servidor = None
+    for linha in linhas:
+        m = padrao.search(linha)
+        if m and int(m.group(1)) == total_esperado:
+            soma_servidor = int(m.group(2))
 
-# Exibe a quantidade de requisições, o tempo, a taxa e as duplicatas.
-print(
-    f'requisicoes: {total}  tempo: {dt:.2f}s  '
-    f'({total/dt:.0f} req/s)  duplicatas vistas: {dups}'
-)
+    dups = sum("DUP!!" in linha for linha in linhas)
 
-# Compara a soma esperada com a soma registrada pelo servidor.
-print(f'soma esperada: {esperado}   soma do servidor: {obtido}')
+    print(
+        f"requisicoes: {total_esperado}  tempo: {dt:.2f}s  "
+        f"({total_esperado / dt:.0f} req/s)  duplicatas vistas: {dups}"
+    )
+    print(f"soma esperada: {esperado}   soma do servidor: {soma_servidor}")
+    ok = soma_servidor == esperado
+    print("OK" if ok else "FALHOU")
+    sys.exit(0 if ok else 1)
 
-# Informa se o teste passou ou falhou.
-print('OK' if obtido == esperado else 'FALHOU')
+except (RuntimeError, OSError) as e:
+    print(f"ERRO NO TESTE: {e}", file=sys.stderr)
+    try:
+        with open(caminho_log, encoding="utf-8", errors="replace") as f:
+            ultimas = f.read().splitlines()[-15:]
+        if ultimas:
+            print("Últimas linhas do log do servidor:", file=sys.stderr)
+            print("\\n".join(ultimas), file=sys.stderr)
+    except OSError:
+        pass
+    sys.exit(1)
 
-# Retorna código 0 em caso de sucesso ou 1 se as somas forem diferentes.
-sys.exit(0 if obtido == esperado else 1)
+finally:
+    for p in clis:
+        if p.poll() is None:
+            p.kill()
+        try:
+            p.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+
+    if srv.poll() is None:
+        srv.terminate()
+        try:
+            srv.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            srv.kill()
+            srv.wait()
+
+    try:
+        os.unlink(caminho_log)
+    except OSError:
+        pass
