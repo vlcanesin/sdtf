@@ -7,6 +7,8 @@ O serviço funciona em duas fases:
 * Fase de _descoberta_: o cliente recém-iniciado envia uma mensagem `DESCOBERTA` em broadcast para descobrir o endereço em que o servidor escuta. O servidor responde em unicast e registra o cliente em sua tabela de participantes.
 * Fase de _processamento_: o cliente envia mensagens `REQUISIÇÃO`, uma por vez, contendo um identificador e um número inteiro. O servidor soma o valor ao acumulador e responde com um _ack_ contendo o resultado parcial. O cliente só envia a próxima requisição após receber o ack da anterior; se não receber, reenvia após um timeout.
 
+A implementação inclui uma extensão de sessão: cada execução do cliente gera um UUIDv4, enviado em 16 bytes em todas as mensagens e repetido nas confirmações. O servidor usa `(IP, porta, sessão)` como chave, permitindo reiniciar um cliente no mesmo endereço sem confundir suas requisições com as de uma execução anterior. Consulte [as decisões de projeto e os testes](src/README.md) para detalhes e limitações. Cliente e servidor precisam usar o novo formato juntos.
+
 ## Subserviços
 
 * **Descoberta:** identifica o endereço IPv4 do servidor (assume-se o mesmo segmento de rede, com sockets UDP em modo broadcast).

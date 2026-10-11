@@ -199,6 +199,22 @@ O terceiro argumento define a fração de perda simulada: `0.2` corresponde a 20
 
 Ao final, o programa exibe a quantidade total de requisições, o tempo de execução, a taxa de requisições por segundo, as duplicatas registradas e a comparação entre as somas. Retorna código de saída `0` se o teste passar ou `1` se falhar.
 
+### 5.4. Regressões de sessões
+
+Na raiz do repositório, execute os testes determinísticos (sem rede):
+
+```bash
+python -m unittest discover -s test -p "test_sessoes.py" -v
+```
+
+Para testar o servidor real via UDP em loopback, incluindo o fechamento e a reabertura de um socket cliente na mesma porta:
+
+```bash
+python -m unittest discover -s test -p "test_sessoes_udp.py" -v
+```
+
+Esses testes verificam isolamento entre sessões, descoberta repetida, duplicatas atrasadas, ACKs de outra sessão, retransmissões e validação dos formatos. Os testes UDP precisam de permissão de comunicação local e encerram os servidores que iniciam.
+
 ## 6. Variáveis de ambiente
 
 As variáveis abaixo são opcionais e permitem configurar o comportamento do cliente e dos testes.
@@ -228,7 +244,7 @@ A simulação de perdas é destinada a testes. Sem `SD_LOSS` configurada, o envi
 
 ### 7.1. Garantia de processamento exatamente uma vez
 
-Cada cliente possui um identificador sequencial de requisição. O servidor processa apenas a requisição cujo ID seja igual ao último ID processado mais um. Mensagens duplicadas ou fora de ordem não alteram os acumuladores e recebem um ACK com o último ID processado.
+Cada sessão de cliente possui um identificador sequencial de requisição. O servidor processa apenas a requisição cujo ID seja igual ao último ID processado mais um naquela sessão. Mensagens duplicadas ou fora de ordem não alteram os acumuladores e recebem um ACK com a sessão e o último ID processado.
 
 Essa garantia vale durante a execução do servidor, enquanto seu estado permanece em memória.
 
@@ -248,9 +264,13 @@ Quando o resultado ultrapassa o limite de um inteiro sem sinal de 64 bits, os bi
 
 ### 7.4. Identificação dos clientes
 
-O servidor identifica cada cliente pelo par `(IP, porta de origem)`. Isso permite distinguir vários clientes executados na mesma máquina. A interface exibe apenas o endereço IP.
+O servidor identifica cada cliente pela chave `(IP, porta de origem, sessão)`. O cliente gera um UUIDv4 com `uuid.uuid4()` uma única vez por execução e o inclui na descoberta e em todas as requisições. Retransmissões usam o mesmo UUID. As confirmações repetem a sessão, e o cliente ignora respostas de outras sessões. O identificador é um objeto `UUID` no código, serializado em 16 bytes com `UUID.bytes` e reconstruído com `UUID(bytes=...)` ao receber mensagens.
 
-Uma nova mensagem de descoberta de um cliente já registrado não reinicializa seu estado.
+Isso permite iniciar uma nova sessão com ID de requisição 1 mesmo que o sistema operacional reutilize o IP e a porta de uma execução anterior. Por exemplo, a sessão A pode enviar ID 1 com valor 10, e a sessão B, no mesmo endereço, enviar ID 1 com valor 999: ambos são somados, resultando em 1009.
+
+Uma descoberta repetida da mesma sessão não reinicializa seu estado. As sessões anteriores permanecem em memória para reconhecer duplicatas atrasadas; não há expiração automática. A soma e a contagem globais continuam compartilhadas entre todas as sessões. A interface normal exibe apenas o IP, e os logs de debug incluem a sessão.
+
+O UUIDv4 ocupa 128 bits, dos quais 122 são aleatórios e os demais indicam a versão e a variante. Uma colisão de sessão no mesmo IP e porta ainda é teoricamente possível: a chance de dois UUIDv4 independentes coincidirem é `1 / 2^122`. O identificador não é um mecanismo de autenticação. Reiniciar o servidor ainda apaga todo o estado; esta mudança não implementa recuperação após falha do servidor.
 
 ### 7.5. Concorrência e interface
 
@@ -264,12 +284,14 @@ As mensagens são binárias, possuem tamanho fixo e utilizam `struct` com ordena
 
 Os tipos de mensagem são:
 
-| Mensagem | Tipo | Conteúdo |
-|---|---:|---|
-| `DESCOBERTA` | 1 | Solicitação de descoberta do servidor. |
-| `DESCOBERTA_ACK` | 2 | Confirmação da descoberta. |
-| `REQUISICAO` | 3 | ID da requisição e valor a somar. |
-| `ACK` | 4 | Último ID processado, quantidade global de requisições e soma acumulada do cliente. |
+| Mensagem | Tipo | Conteúdo após o tipo | Tamanho |
+|---|---:|---|---:|
+| `DESCOBERTA` | 1 | Sessão. | 17 bytes |
+| `DESCOBERTA_ACK` | 2 | Sessão confirmada. | 17 bytes |
+| `REQUISICAO` | 3 | Sessão, ID da requisição e valor a somar. | 33 bytes |
+| `ACK` | 4 | Sessão, último ID processado e fotografia da contagem e da soma globais na última requisição processada dessa sessão. | 41 bytes |
+
+O tipo ocupa 1 byte; a sessão ocupa 16 bytes; os campos numéricos restantes são inteiros sem sinal de 64 bits. O formato com UUID é incompatível tanto com o protocolo original sem sessão quanto com a versão intermediária de sessão de 64 bits: cliente e servidor devem ser atualizados juntos. Pacotes antigos são rejeitados pela validação de tamanho.
 
 ### 7.7. Formato do timeout
 
