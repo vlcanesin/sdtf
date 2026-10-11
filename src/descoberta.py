@@ -28,10 +28,13 @@ class DescobertaServidor:
     def tratar(self, addr):
         """Registra o cliente e envia a confirmação para seu endereço."""
 
+        log(f"DESCOBERTA recebida do cliente {addr}")
+
         # Adiciona o cliente à tabela de clientes registrados.
         self.estado.registrar(addr)
 
         # Envia a confirmação diretamente ao cliente.
+        log(f"Tentando enviar DESCOBERTA_ACK ao cliente {addr}")
         self.send(self._ack, addr)
 
 
@@ -48,21 +51,28 @@ def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
     # Define o tempo máximo de espera por uma resposta.
     sock.settimeout(intervalo)
 
+    tentativa = 0
+    log(f"Iniciando descoberta: destino={destino}:{porta}, timeout={intervalo}s")
+
     # Repete a descoberta até encontrar um servidor.
     while True:
+        tentativa += 1
         try:
             # Envia a descoberta para o destino informado.
-            log(f"Socket {sock} enviando mensagem de descoberta")
+            log(f"Tentativa {tentativa}: enviando DESCOBERTA para {destino}:{porta}")
+            
             send(pkt, (destino, porta))
-        except OSError:
+        except OSError as exc:
             # Tenta novamente caso a rede esteja indisponível.
-            pass
+            log(f"Erro ao enviar DESCOBERTA para {destino}:{porta}: {exc}", prefix="WARNG")
 
         try:
             # Aguarda uma resposta do servidor.
             data, addr = sock.recvfrom(64)
+            log(f"Datagrama recebido de {addr}: {len(data)} byte(s)")
         except socket.timeout:
             # Reinicia o ciclo quando o tempo de espera termina.
+            log(f"Tentativa {tentativa}: timeout aguardando DESCOBERTA_ACK; iniciando nova tentativa")
             continue
 
         # Decodifica a mensagem recebida.
@@ -70,4 +80,7 @@ def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
 
         # Retorna o endereço do servidor que confirmou a descoberta.
         if msg and msg[0] == P.MSG_DESCOBERTA_ACK:
+            log(f"Servidor encontrado em {addr}")
             return addr
+
+        log(f"Resposta de descoberta descartada: origem={addr}, mensagem={msg}", prefix="WARNG")
