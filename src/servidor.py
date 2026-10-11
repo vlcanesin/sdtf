@@ -10,7 +10,7 @@ import protocolo as P
 from descoberta import DescobertaServidor
 from interface import InterfaceServidor
 from processamento import EstadoServidor, ProcessamentoServidor
-from utils import configurar_stderr
+from utils import configurar_stderr, log
 
 
 def interpretar_argumentos():
@@ -42,6 +42,7 @@ def main():
 
     args = interpretar_argumentos()
     configurar_stderr(args.show_logs)
+    log(f"Iniciando servidor UDP na porta {args.porta}")
 
     # Cria um socket UDP para comunicação com os clientes.
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -52,15 +53,18 @@ def main():
     try:
         # Aumenta o buffer de recepção para 16 MiB.
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16 * 1024 * 1024)
-    except OSError:
+        log("Solicitado buffer de recepção de 16 MiB")
+    except OSError as exc:
         # Continua caso o sistema não permita alterar o buffer.
-        pass
+        log(f"Não foi possível ajustar o buffer de recepção: {exc}", prefix="WARNG")
 
     # Vincula o socket à porta informada.
     sock.bind(('', args.porta))
+    log(f"Socket UDP vinculado a {sock.getsockname()}")
 
     # Inicializa o estado interno do servidor.
     estado = EstadoServidor()
+    log("Estado do servidor inicializado: num_reqs=0, total_sum=0", prefix="TRACE")
 
     # Cria a interface de monitoramento do servidor.
     ui = InterfaceServidor()
@@ -84,35 +88,45 @@ def main():
     # Armazena referências aos métodos usados no recebimento e na decodificação.
     recv = sock.recvfrom
     unpack = P.unpack
+    log("Servidor pronto, aguardando mensagens de descoberta e requisições")
 
     try:
         # Mantém o servidor recebendo mensagens continuamente.
         while True:
             data, addr = recv(64)
+            log(f"Datagrama recebido de {addr}: {len(data)} byte(s)", prefix="TRACE")
 
             # Decodifica a mensagem recebida.
             msg = unpack(data)
 
             # Ignora mensagens inválidas.
             if msg is None:
+                log(f"Datagrama inválido descartado: origem={addr}, tamanho={len(data)}", prefix="WARNG")
                 continue
 
             # Encaminha requisições de soma para o processamento.
             if msg[0] == P.MSG_REQUISICAO:
+                log(f"Encaminhando REQUISICAO ao processamento: cliente={addr}, sessão={msg[1]}, id_req={msg[2]}, valor={msg[3]}", prefix="TRACE")
                 processamento.tratar(addr, msg[1], msg[2], msg[3])
 
             # Encaminha mensagens de descoberta.
             elif msg[0] == P.MSG_DESCOBERTA:
+                log(f"Encaminhando DESCOBERTA: cliente={addr}, sessão={msg[1]}", prefix="TRACE")
                 descoberta.tratar(addr, msg[1])
+
+            else:
+                log(f"Tipo de mensagem não esperado pelo servidor: origem={addr}, tipo={msg[0]}", prefix="WARNG")
 
     except KeyboardInterrupt:
         # Encerra o loop quando ocorre uma interrupção.
-        pass
+        log("Interrupção recebida; encerrando servidor")
 
     finally:
         # Para a interface e fecha o socket ao encerrar.
+        log("Encerrando interface e fechando socket UDP")
         ui.stop()
         sock.close()
+        log("Servidor encerrado")
 
 
 # Executa a função principal somente se o arquivo for executado diretamente.
