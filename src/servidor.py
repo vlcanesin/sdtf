@@ -99,11 +99,11 @@ def main():
 
             # Encaminha requisições de soma para o processamento.
             if msg[0] == P.MSG_REQUISICAO:
-                processamento.tratar(addr, msg[1], msg[2])
+                processamento.tratar(addr, msg[1], msg[2], msg[3])
 
             # Encaminha mensagens de descoberta.
             elif msg[0] == P.MSG_DESCOBERTA:
-                descoberta.tratar(addr)
+                descoberta.tratar(addr, msg[1])
 
     except KeyboardInterrupt:
         # Encerra o loop quando ocorre uma interrupção.

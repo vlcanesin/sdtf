@@ -2,7 +2,7 @@
 processamento.py - Subserviço de Processamento (lado servidor e lado cliente).
 
 Garantia "exatamente uma vez": o servidor só soma a requisição cujo id é
-last_req + 1 do cliente. Duplicatas e mensagens fora de ordem NÃO alteram o
+last_req + 1 da sessão do cliente. Duplicatas e mensagens fora de ordem NÃO alteram o
 acumulador; apenas recebem um ACK com o último id processado.
 """
 
@@ -41,7 +41,7 @@ class EstadoServidor:
         # Impede acessos simultâneos às estruturas compartilhadas.
         self.lock = threading.Lock()
 
-        # Armazena o estado de cada cliente por IP e porta de origem.
+        # Armazena o estado de cada cliente por IP, porta de origem e sessão.
         self.clientes = {}
 
         # Inicializa a quantidade total de requisições processadas.
@@ -50,26 +50,27 @@ class EstadoServidor:
         # Inicializa a soma total dos valores recebidos.
         self.total_sum = 0
 
-    def registrar(self, addr):
-        """Registra um cliente sem reiniciar seu estado se ele já existir."""
+    def registrar(self, addr, sessao):
+        """Registra uma sessão sem reiniciar seu estado se ela já existir."""
 
+        chave = (addr[0], addr[1], sessao)
         with self.lock:
             # Cria uma entrada somente para clientes ainda não registrados.
-            if addr not in self.clientes:
-                self.clientes[addr] = EntradaCliente()
-                log(f"Cliente {addr} adicionado à tabela de clientes do servidor", prefix="TRACE") 
+            if chave not in self.clientes:
+                self.clientes[chave] = EntradaCliente()
+                log(f"Cliente {chave} adicionado à tabela de clientes do servidor", prefix="TRACE")
 
-    def processar(self, addr, id_req, valor):
+    def processar(self, addr, sessao, id_req, valor):
         """Valida a ordem da requisição e atualiza os totais quando necessário."""
 
         # Protege a consulta e a atualização do estado compartilhado.
         with self.lock:
             # Recupera os dados do cliente.
-            e = self.clientes.get(addr)
+            e = self.clientes.get((addr[0], addr[1], sessao))
 
             # Rejeita clientes que ainda não foram registrados.
             if e is None:
-                log(f"Cliente {e} rejeitado", prefix="WARNG")
+                log(f"Cliente {addr}, sessão {sessao} não registrada", prefix="WARNG")
                 return STATUS_ERRO, None, 0
 
             # Calcula o próximo ID esperado para esse cliente.
@@ -116,11 +117,11 @@ class ProcessamentoServidor:
         # Armazena a interface para exibir os eventos.
         self.ui = ui
 
-    def tratar(self, addr, id_req, valor):
+    def tratar(self, addr, sessao, id_req, valor):
         """Processa uma requisição recebida e envia a confirmação ao cliente."""
 
         # Valida a requisição e atualiza o estado, se necessário.
-        status, e, esperado = self.estado.processar(addr, id_req, valor)
+        status, e, esperado = self.estado.processar(addr, sessao, id_req, valor)
 
         # Ignora requisições de clientes não registrados.
         if status == STATUS_ERRO:
@@ -128,10 +129,10 @@ class ProcessamentoServidor:
 
         # Envia um ACK com o último ID e os totais registrados para o cliente.
         self.send(
-            P.pack_ack(e.last_req, e.last_num_reqs, e.last_total_sum),
+            P.pack_ack(sessao, e.last_req, e.last_num_reqs, e.last_total_sum),
             addr
         )
-        log(f"ACK enviado ao cliente {addr}")
+        log(f"ACK enviado ao cliente {addr}, sessão {sessao}")
 
         # Exibe na interface os dados de uma nova requisição processada.
         if status == STATUS_NOVA:
@@ -158,11 +159,12 @@ class ProcessamentoServidor:
 class ProcessamentoCliente:
     """Envia uma requisição por vez e aguarda seu ACK, repetindo em caso de timeout."""
 
-    def __init__(self, sock, servidor, ui, timeout=0.010):
+    def __init__(self, sock, servidor, ui, sessao, timeout=0.010):
         # Armazena o socket e o endereço do servidor.
         self.sock = sock
         self.servidor = servidor
         self.ip = servidor[0]
+        self.sessao = sessao
 
         # Armazena a interface e prepara o envio de mensagens.
         self.ui = ui
@@ -177,7 +179,7 @@ class ProcessamentoCliente:
 
         # Define o ID e monta o pacote da requisição.
         id_req = self.proximo_id
-        pkt = P.pack_requisicao(id_req, valor)
+        pkt = P.pack_requisicao(self.sessao, id_req, valor)
 
         # Guarda a função usada para receber respostas do servidor.
         recv = self.sock.recvfrom
@@ -208,7 +210,12 @@ class ProcessamentoCliente:
                 continue
 
             # Extrai os dados da confirmação recebida.
-            _, id_ack, num_reqs, total_sum = msg
+            _, sessao_ack, id_ack, num_reqs, total_sum = msg
+
+            # Um ACK de outra execução não confirma requisições desta sessão.
+            if sessao_ack != self.sessao:
+                log(f"ACK de outra sessão ({sessao_ack}) ignorado", prefix="WARNG")
+                continue
 
             # Finaliza o envio quando recebe o ACK da requisição atual.
             if id_ack == id_req:

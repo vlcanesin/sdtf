@@ -4,10 +4,12 @@ entre cliente e servidor).
 
 Mensagens (binárias, big-endian, tamanho fixo => parsing barato):
 
-  DESCOBERTA      : [tipo=1]                                   (broadcast)
-  DESCOBERTA_ACK  : [tipo=2]                                   (unicast)
-  REQUISICAO      : [tipo=3][id_req:u64][valor:u64]
-  ACK             : [tipo=4][id_req:u64][num_reqs:u64][total_sum:u64]
+  DESCOBERTA      : [tipo=1][sessao:uuid16]                         (broadcast)
+  DESCOBERTA_ACK  : [tipo=2][sessao:uuid16]                         (unicast)
+  REQUISICAO      : [tipo=3][sessao:uuid16][id_req:u64][valor:u64]
+  ACK             : [tipo=4][sessao:uuid16][id_req:u64][num_reqs:u64][total_sum:u64]
+
+A sessão é um objeto UUID no código e ocupa 16 bytes no pacote (UUID.bytes).
 
 No ACK, id_req é o ÚLTIMO id processado para aquele cliente (que coincide com
 o id da requisição quando ela acabou de ser processada ou é duplicata).
@@ -16,6 +18,7 @@ o id da requisição quando ela acabou de ser processada ou é duplicata).
 import os
 import random
 import struct
+from uuid import UUID
 
 from utils import log
 
@@ -28,38 +31,43 @@ MSG_ACK = 4
 # Máscara para limitar valores ao intervalo de um inteiro sem sinal de 64 bits.
 MASK64 = (1 << 64) - 1
 
-# Define os formatos binários das requisições e dos ACKs.
-# ! = big-endian; B = 1 byte; Q = inteiro sem sinal de 64 bits.
-_REQ = struct.Struct('!BQQ')
-_ACK = struct.Struct('!BQQQ')
+# Define os formatos binários, todos com o identificador da sessão.
+# ! = big-endian; B = 1 byte; 16s = UUID; Q = inteiro sem sinal de 64 bits.
+_DESCOBERTA = struct.Struct('!B16s')
+_REQ = struct.Struct('!B16sQQ')
+_ACK = struct.Struct('!B16sQQQ')
 
 
-def pack_descoberta():
+def pack_descoberta(sessao):
     """Cria a mensagem binária usada para descobrir servidores."""
 
-    # Retorna um byte contendo o tipo da mensagem.
-    return bytes([MSG_DESCOBERTA])
+    return _DESCOBERTA.pack(MSG_DESCOBERTA, sessao.bytes)
 
 
-def pack_descoberta_ack():
+def pack_descoberta_ack(sessao):
     """Cria a mensagem binária de confirmação da descoberta."""
 
-    # Retorna um byte contendo o tipo de confirmação.
-    return bytes([MSG_DESCOBERTA_ACK])
+    return _DESCOBERTA.pack(MSG_DESCOBERTA_ACK, sessao.bytes)
 
 
-def pack_requisicao(id_req, valor):
+def pack_requisicao(sessao, id_req, valor):
     """Codifica o ID e o valor em uma mensagem binária de requisição."""
 
     # Empacota o tipo, o ID e o valor no formato definido pelo protocolo.
-    return _REQ.pack(MSG_REQUISICAO, id_req, valor)
+    return _REQ.pack(MSG_REQUISICAO, sessao.bytes, id_req, valor)
 
 
-def pack_ack(id_req, num_reqs, total_sum):
+def pack_ack(sessao, id_req, num_reqs, total_sum):
     """Codifica a confirmação e os totais atuais em uma mensagem binária."""
 
     # Empacota o tipo, o último ID processado, a quantidade e a soma total.
-    return _ACK.pack(MSG_ACK, id_req, num_reqs, total_sum)
+    return _ACK.pack(MSG_ACK, sessao.bytes, id_req, num_reqs, total_sum)
+
+
+def _unpack_com_sessao(formato, data):
+    """Reconstrói o UUID completo, mantendo o mesmo tipo usado pelo cliente."""
+    tipo, sessao, *campos = formato.unpack(data)
+    return (tipo, UUID(bytes=sessao), *campos)
 
 
 def unpack(data):
@@ -74,18 +82,20 @@ def unpack(data):
 
     # Verifica o tipo e o tamanho antes de decodificar uma requisição.
     if t == MSG_REQUISICAO and len(data) == _REQ.size:
-        log(f"MSG_REQUISICAO: {_REQ.unpack(data)}")
-        return _REQ.unpack(data)
+        msg = _unpack_com_sessao(_REQ, data)
+        log(f"MSG_REQUISICAO: {msg}")
+        return msg
 
     # Verifica o tipo e o tamanho antes de decodificar um ACK.
     if t == MSG_ACK and len(data) == _ACK.size:
-        log(f"MSG_ACK: {_ACK.unpack(data)}")
-        return _ACK.unpack(data)
+        msg = _unpack_com_sessao(_ACK, data)
+        log(f"MSG_ACK: {msg}")
+        return msg
 
-    # Aceita mensagens de descoberta somente com um byte.
-    if t in (MSG_DESCOBERTA, MSG_DESCOBERTA_ACK) and len(data) == 1:
+    # A descoberta e sua confirmação devem conter a sessão completa.
+    if t in (MSG_DESCOBERTA, MSG_DESCOBERTA_ACK) and len(data) == _DESCOBERTA.size:
         log("MSG_DESCOBERTA" if t == MSG_DESCOBERTA else "MSG_DESCOBERTA_ACK")
-        return (t,)
+        return _unpack_com_sessao(_DESCOBERTA, data)
 
     # Rejeita mensagens com tipo desconhecido ou tamanho incorreto.
     log("Mensagem inválida")

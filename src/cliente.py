@@ -8,8 +8,9 @@ import queue
 import socket
 import sys
 import threading
+import uuid
 
-from utils import configurar_stderr
+from utils import configurar_stderr, log
 from descoberta import descobrir_servidor
 from interface import InterfaceCliente
 from processamento import ProcessamentoCliente
@@ -112,10 +113,14 @@ def main():
     ui.start()
 
     try:
+        # Uma sessão por execução; descoberta e retransmissões reutilizam este ID.
+        sessao = uuid.uuid4()
+        log(f"Sessão do cliente: {sessao}")
+
         # ---- Fase de descoberta ----
 
         # Localiza um servidor disponível na rede.
-        servidor = descobrir_servidor(sock, args.porta, args.destino)
+        servidor = descobrir_servidor(sock, args.porta, sessao, args.destino)
 
         # Informa na interface o endereço do servidor encontrado.
         ui.servidor_encontrado(servidor[0])
@@ -123,7 +128,7 @@ def main():
         # ---- Fase de processamento ----
 
         # Inicializa o envio de números e o tratamento das respostas.
-        proc = ProcessamentoCliente(sock, servidor, ui, TIMEOUT)
+        proc = ProcessamentoCliente(sock, servidor, ui, sessao, TIMEOUT)
 
         # Cria uma fila limitada para armazenar os números digitados.
         fila = queue.Queue(maxsize=10000)

@@ -22,23 +22,20 @@ class DescobertaServidor:
         # Prepara a função de envio de mensagens.
         self.send = P.make_sender(sock)
 
-        # Cria a mensagem de confirmação de descoberta.
-        self._ack = P.pack_descoberta_ack()
-
-    def tratar(self, addr):
+    def tratar(self, addr, sessao):
         """Registra o cliente e envia a confirmação para seu endereço."""
 
-        log(f"DESCOBERTA recebida do cliente {addr}")
+        log(f"DESCOBERTA recebida do cliente {addr}, sessão {sessao}")
 
         # Adiciona o cliente à tabela de clientes registrados.
-        self.estado.registrar(addr)
+        self.estado.registrar(addr, sessao)
 
         # Envia a confirmação diretamente ao cliente.
-        log(f"Tentando enviar DESCOBERTA_ACK ao cliente {addr}")
-        self.send(self._ack, addr)
+        log(f"Tentando enviar DESCOBERTA_ACK ao cliente {addr}, sessão {sessao}")
+        self.send(P.pack_descoberta_ack(sessao), addr)
 
 
-def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
+def descobrir_servidor(sock, porta, sessao, destino='255.255.255.255', intervalo=1.0):
     """
     Envia mensagens de descoberta até receber uma resposta válida.
     Devolve o endereço IP e a porta do servidor encontrado.
@@ -46,13 +43,13 @@ def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
 
     # Prepara a função de envio e monta a mensagem de descoberta.
     send = P.make_sender(sock)
-    pkt = P.pack_descoberta()
+    pkt = P.pack_descoberta(sessao)
 
     # Define o tempo máximo de espera por uma resposta.
     sock.settimeout(intervalo)
 
     tentativa = 0
-    log(f"Iniciando descoberta: destino={destino}:{porta}, timeout={intervalo}s")
+    log(f"Iniciando descoberta: destino={destino}:{porta}, sessão={sessao}, timeout={intervalo}s")
 
     # Repete a descoberta até encontrar um servidor.
     while True:
@@ -60,7 +57,7 @@ def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
         try:
             # Envia a descoberta para o destino informado.
             log(f"Tentativa {tentativa}: enviando DESCOBERTA para {destino}:{porta}")
-            
+
             send(pkt, (destino, porta))
         except OSError as exc:
             # Tenta novamente caso a rede esteja indisponível.
@@ -79,8 +76,8 @@ def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
         msg = P.unpack(data)
 
         # Retorna o endereço do servidor que confirmou a descoberta.
-        if msg and msg[0] == P.MSG_DESCOBERTA_ACK:
-            log(f"Servidor encontrado em {addr}")
+        if msg and msg[0] == P.MSG_DESCOBERTA_ACK and msg[1] == sessao:
+            log(f"Servidor encontrado em {addr}, sessão {sessao}")
             return addr
 
         log(f"Resposta de descoberta descartada: origem={addr}, mensagem={msg}", prefix="WARNG")
