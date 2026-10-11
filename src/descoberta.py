@@ -9,6 +9,7 @@ descoberta.py - Subserviço de Descoberta.
 import socket
 
 import protocolo as P
+from utils import log
 
 
 class DescobertaServidor:
@@ -51,6 +52,7 @@ def descobrir_servidor(sock, porta, destino='255.255.255.255', intervalo=1.0):
     while True:
         try:
             # Envia a descoberta para o destino informado.
+            log(f"Socket {sock} enviando mensagem de descoberta")
             send(pkt, (destino, porta))
         except OSError:
             # Tenta novamente caso a rede esteja indisponível.

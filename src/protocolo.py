@@ -17,6 +17,8 @@ import os
 import random
 import struct
 
+from utils import log
+
 # Identificadores dos tipos de mensagem do protocolo.
 MSG_DESCOBERTA = 1
 MSG_DESCOBERTA_ACK = 2
@@ -101,6 +103,7 @@ def make_sender(sock):
 
     # Usa o envio original quando a simulação de perdas está desativada.
     if p <= 0:
+        log(f"SD_LOSS não definido")
         return sock.sendto
 
     # Armazena a função que gera números aleatórios.
@@ -117,4 +120,5 @@ def make_sender(sock):
         return sock.sendto(data, addr)
 
     # Retorna a função de envio com simulação de perdas ativada.
+    log(f"SD_LOSS={p}, retornando função lossy")
     return lossy
