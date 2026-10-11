@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # Cliente do serviço distribuído de soma.
-# Uso: python3 cliente.py <porta> [endereco_de_descoberta]
+# Uso: python3 cliente.py <porta> [endereco_de_descoberta] [--show_logs]
 
+import argparse
 import os
 import queue
 import socket
 import sys
 import threading
 
+from utils import configurar_stderr
 from descoberta import descobrir_servidor
 from interface import InterfaceCliente
 from processamento import ProcessamentoCliente
@@ -15,6 +17,38 @@ import protocolo as P
 
 # Define o tempo limite de espera em segundos (padrão: 10 ms).
 TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', '10')) / 1000.0
+
+
+def interpretar_argumentos():
+    """Define e interpreta os argumentos de linha de comando."""
+
+    parser = argparse.ArgumentParser(
+        description='Cliente do serviço distribuído de soma.'
+    )
+
+    # Porta usada na descoberta e na comunicação com o servidor.
+    parser.add_argument(
+        'porta',
+        type=int,
+        help='porta de comunicação'
+    )
+
+    # Endereço de descoberta opcional (padrão: broadcast).
+    parser.add_argument(
+        'destino',
+        nargs='?',
+        default='255.255.255.255',
+        help='endereço de descoberta (padrão: 255.255.255.255)'
+    )
+
+    # Não altera nada: o stderr permanece como está.
+    parser.add_argument(
+        '--show_logs',
+        action='store_true',
+        help='mantém o stderr visível na tela (sem redirecionamento)'
+    )
+
+    return parser.parse_args()
 
 
 def thread_leitura(fila, ui):
@@ -61,15 +95,8 @@ def thread_leitura(fila, ui):
 def main():
     """Configura o cliente, encontra o servidor e envia os números."""
 
-    # Valida os argumentos recebidos na execução.
-    if len(sys.argv) not in (2, 3) or not sys.argv[1].isdigit():
-        sys.exit('Uso: python3 cliente.py <porta> [endereco_de_descoberta]')
-
-    # Obtém a porta de comunicação informada.
-    porta = int(sys.argv[1])
-
-    # Define o destino da descoberta ou usa o broadcast padrão.
-    destino = sys.argv[2] if len(sys.argv) == 3 else '255.255.255.255'
+    args = interpretar_argumentos()
+    configurar_stderr(args.show_logs)
 
     # Cria um socket UDP para comunicação com o servidor.
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -88,7 +115,7 @@ def main():
         # ---- Fase de descoberta ----
 
         # Localiza um servidor disponível na rede.
-        servidor = descobrir_servidor(sock, porta, destino)
+        servidor = descobrir_servidor(sock, args.porta, args.destino)
 
         # Informa na interface o endereço do servidor encontrado.
         ui.servidor_encontrado(servidor[0])

@@ -1,6 +1,7 @@
 # Servidor do serviço distribuído de soma.
-# Uso: python3 servidor.py <porta>
+# Uso: python3 servidor.py <porta> [--show_logs]
 
+import argparse
 import signal
 import socket
 import sys
@@ -9,16 +10,38 @@ import protocolo as P
 from descoberta import DescobertaServidor
 from interface import InterfaceServidor
 from processamento import EstadoServidor, ProcessamentoServidor
+from utils import configurar_stderr
+
+
+def interpretar_argumentos():
+    """Define e interpreta os argumentos de linha de comando."""
+
+    parser = argparse.ArgumentParser(
+        description='Servidor do serviço distribuído de soma.'
+    )
+
+    # Porta usada na comunicação.
+    parser.add_argument(
+        'porta',
+        type=int,
+        help='porta de comunicação'
+    )
+
+    # Não altera nada: o stderr permanece como está.
+    parser.add_argument(
+        '--show_logs',
+        action='store_true',
+        help='mantém o stderr visível na tela (sem redirecionamento)'
+    )
+
+    return parser.parse_args()
 
 
 def main():
     """Inicializa o servidor e gerencia o recebimento das mensagens."""
 
-    # Verifica se a porta foi informada corretamente.
-    if len(sys.argv) != 2 or not sys.argv[1].isdigit():
-        sys.exit('Uso: python3 servidor.py <porta>')
-
-    porta = int(sys.argv[1])
+    args = interpretar_argumentos()
+    configurar_stderr(args.show_logs)
 
     # Cria um socket UDP para comunicação com os clientes.
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -34,7 +57,7 @@ def main():
         pass
 
     # Vincula o socket à porta informada.
-    sock.bind(('', porta))
+    sock.bind(('', args.porta))
 
     # Inicializa o estado interno do servidor.
     estado = EstadoServidor()
