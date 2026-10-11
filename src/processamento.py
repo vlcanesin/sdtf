@@ -11,6 +11,7 @@ import threading
 import time
 
 import protocolo as P
+from utils import log
 
 # Define os status possíveis para o processamento de uma requisição.
 STATUS_ERRO, STATUS_NOVA, STATUS_DUP, STATUS_FORA_ORDEM = -1, 0, 1, 2
@@ -56,6 +57,7 @@ class EstadoServidor:
             # Cria uma entrada somente para clientes ainda não registrados.
             if addr not in self.clientes:
                 self.clientes[addr] = EntradaCliente()
+                log(f"Cliente {addr} adicionado à tabela de clientes do servidor", prefix="TRACE") 
 
     def processar(self, addr, id_req, valor):
         """Valida a ordem da requisição e atualiza os totais quando necessário."""
@@ -67,6 +69,7 @@ class EstadoServidor:
 
             # Rejeita clientes que ainda não foram registrados.
             if e is None:
+                log(f"Cliente {e} rejeitado", prefix="WARNG")
                 return STATUS_ERRO, None, 0
 
             # Calcula o próximo ID esperado para esse cliente.
@@ -87,13 +90,16 @@ class EstadoServidor:
                 e.last_total_sum = self.total_sum
 
                 # Informa que uma nova requisição foi processada.
+                log(f"Id da requisição ({id_req}) igual ao id esperado (e.last_req+1={esperado}")
                 return STATUS_NOVA, e, esperado
 
             # Identifica requisições já processadas, sem somar novamente.
             if id_req < esperado:
+                log(f"Id da requisição ({id_req}) menor que o id esperado (e.last_req+1={esperado}")
                 return STATUS_DUP, e, esperado
 
             # Identifica requisições recebidas fora da ordem esperada.
+            log(f"Id da requisição ({id_req}) MAIOR que o id esperado (e.last_req+1={esperado}", prefix="WARNG")
             return STATUS_FORA_ORDEM, e, esperado
 
 
@@ -125,6 +131,7 @@ class ProcessamentoServidor:
             P.pack_ack(e.last_req, e.last_num_reqs, e.last_total_sum),
             addr
         )
+        log(f"ACK enviado ao cliente {addr}")
 
         # Exibe na interface os dados de uma nova requisição processada.
         if status == STATUS_NOVA:
@@ -177,6 +184,7 @@ class ProcessamentoCliente:
 
         # Envia a requisição inicial.
         self.send(pkt, self.servidor)
+        log(f"Pacote {pkt} enviado ao servidor", prefix="TRACE")
 
         # Aguarda uma resposta válida ou reenvia a requisição após timeout.
         while True:
@@ -188,6 +196,7 @@ class ProcessamentoCliente:
                 # Registra o timeout e reenvia a mesma requisição.
                 self.ui.timeout(self.ip, id_req, valor)
                 self.send(pkt, self.servidor)
+                log(f"Timeout, reenvio do pacote")
                 continue
 
             # Decodifica a mensagem recebida.
@@ -195,7 +204,7 @@ class ProcessamentoCliente:
 
             # Ignora mensagens inválidas, não ACKs ou respostas de outro endereço.
             if msg is None or msg[0] != P.MSG_ACK or addr != self.servidor:
-                # self.ui.invalid_data(self.ip, id_req, valor)
+                log(f"Mensagem inválida: {msg}", prefix="WARNG")
                 continue
 
             # Extrai os dados da confirmação recebida.
@@ -212,4 +221,5 @@ class ProcessamentoCliente:
                 return
 
             # Ignora ACKs antigos e registra o evento na interface.
+            log(f"id_ack ({id_ack}) != id_req ({id_req})", prefix="WARNG")
             self.ui.ack_antigo(self.ip, id_ack, id_req)

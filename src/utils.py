@@ -14,4 +14,4 @@ def log(message, prefix="DEBUG"):
     # Get just the file name instead of the absolute path (optional)
     file_name = os.path.basename(file_path)
     
-    print(f"[{file_name}:{line_number} in {func_name}()] {prefix}: {message}", file=sys.stderr)
+    print(f"[{prefix}]({file_name}:{line_number} in {func_name}()) {message}", file=sys.stderr)

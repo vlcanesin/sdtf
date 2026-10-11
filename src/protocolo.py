@@ -74,17 +74,21 @@ def unpack(data):
 
     # Verifica o tipo e o tamanho antes de decodificar uma requisição.
     if t == MSG_REQUISICAO and len(data) == _REQ.size:
+        log(f"MSG_REQUISICAO: {_REQ.unpack(data)}")
         return _REQ.unpack(data)
 
     # Verifica o tipo e o tamanho antes de decodificar um ACK.
     if t == MSG_ACK and len(data) == _ACK.size:
+        log(f"MSG_ACK: {_ACK.unpack(data)}")
         return _ACK.unpack(data)
 
     # Aceita mensagens de descoberta somente com um byte.
     if t in (MSG_DESCOBERTA, MSG_DESCOBERTA_ACK) and len(data) == 1:
+        log("MSG_DESCOBERTA" if t == MSG_DESCOBERTA else "MSG_DESCOBERTA_ACK")
         return (t,)
 
     # Rejeita mensagens com tipo desconhecido ou tamanho incorreto.
+    log("Mensagem inválida")
     return None
 
 
@@ -103,7 +107,7 @@ def make_sender(sock):
 
     # Usa o envio original quando a simulação de perdas está desativada.
     if p <= 0:
-        log(f"SD_LOSS não definido")
+        log(f"SD_LOSS <= 0, retornando sendto original")
         return sock.sendto
 
     # Armazena a função que gera números aleatórios.
