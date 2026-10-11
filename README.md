@@ -1,6 +1,6 @@
 # Comunicação Confiável Inter-processos
 
-Trabalho prático (Parte 1) da disciplina INF01085 – Sistemas Distribuídos e Tolerantes a Falhas (UFRGS, 2026/1). O projeto implementa, em Python 3 e usando exclusivamente sockets UDP, um serviço distribuído de soma de números inteiros: vários clientes enviam números ao servidor, que os soma a uma variável acumuladora e responde a cada requisição com o resultado parcial.
+Trabalho prático (Parte 1) da disciplina INF01085 – Sistemas Distribuídos e Tolerantes a Falhas (UFRGS, 2026/2). O projeto implementa, em Python 3 e usando exclusivamente sockets UDP, um serviço distribuído de soma de números inteiros: vários clientes enviam números ao servidor, que os soma a uma variável acumuladora e responde a cada requisição com o resultado parcial.
 
 O serviço funciona em duas fases:
 
