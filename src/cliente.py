@@ -17,7 +17,7 @@ from processamento import ProcessamentoCliente
 import protocolo as P
 
 # Define o tempo limite de espera em segundos (padrão: 10 ms).
-TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', '10')) / 1000.0
+TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', '50')) / 1000.0
 
 
 def interpretar_argumentos():

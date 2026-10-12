@@ -19,14 +19,11 @@ def log(message, prefix="DEBUG"):
 
 
 def configurar_stderr(show_logs):
-    """Descarta o stderr (/dev/null), a menos que --show_logs esteja ativa."""
+    """Descarta os logs de stderr, a menos que --show_logs esteja ativa."""
 
     if show_logs:
         return
 
-    # Descarrega o que já estiver pendente antes de trocar o destino.
     sys.stderr.flush()
+    sys.stderr = open(os.devnull, 'w')
 
-    # Aponta o descritor 2 para /dev/null.
-    with open(os.devnull, 'w') as destino:
-        os.dup2(destino.fileno(), 2)
