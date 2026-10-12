@@ -420,9 +420,181 @@ cliente delega o tratamento de timeouts e retransmissões a
 terminal. Ao encerrar, o cliente chama `ui.stop()` e fecha o socket, liberando
 os recursos utilizados.
 
-### 6.2. Outros módulos
+### 6.2. Descoberta (`descoberta.py`)
 
-escreva seu módulo aqui
+O subserviço de descoberta permite que o cliente localize o servidor antes
+de enviar os números para processamento. A implementação separa o papel
+ativo do cliente, que envia mensagens de descoberta, do papel passivo do
+servidor, que registra o cliente e responde com uma confirmação. Os formatos
+das mensagens e a função de envio são fornecidos pelo módulo `protocolo.py`.
+
+#### (A) Implementação do subserviço e justificativas
+
+A função `descobrir_servidor()` coordena a descoberta no lado do cliente:
+
+1. Prepara a função de envio com `P.make_sender(sock)` e monta uma mensagem
+   `DESCOBERTA` contendo o identificador da sessão do cliente.
+2. Configura o timeout do socket com o intervalo informado, cujo padrão é
+   de um segundo.
+3. Envia a mensagem para a porta informada, usando por padrão o endereço de
+   broadcast `255.255.255.255`. Um destino específico também pode ser usado,
+   como o endereço de loopback em testes locais.
+4. Aguarda um datagrama e o decodifica com `P.unpack()`. Se o tempo de espera
+   terminar, inicia uma nova tentativa de envio.
+5. Aceita apenas uma mensagem `DESCOBERTA_ACK` com a mesma sessão e retorna
+   o par `(IP, porta)` do servidor que enviou a confirmação.
+
+No lado do servidor, a classe `DescobertaServidor` recebe o estado
+compartilhado e o socket já criado. Seu método `tratar(addr, sessao)` é
+chamado pelo loop principal do servidor quando uma mensagem de descoberta
+é recebida. Ele registra o cliente por meio de `estado.registrar()` e envia
+um `DESCOBERTA_ACK` diretamente ao endereço de origem, mantendo a mesma
+sessão na resposta.
+
+O uso de broadcast permite localizar um servidor sem conhecer previamente
+seu endereço IP. A resposta em unicast direciona a confirmação somente ao
+cliente solicitante. A repetição das tentativas permite lidar com perdas
+da solicitação ou da confirmação, sem exigir uma conexão persistente.
+
+#### (B) Sincronização e acesso a dados
+
+O módulo não cria threads próprias. No cliente, a descoberta é executada
+pela thread principal antes do início do envio das requisições. No servidor,
+o método `tratar()` é executado pelo mesmo loop que recebe e encaminha os
+datagramas aos demais subserviços.
+
+O dado compartilhado relevante é a tabela de clientes de `EstadoServidor`.
+A descoberta não modifica essa tabela diretamente: chama `registrar()`, que
+protege a consulta e a inserção com um `threading.Lock`. Cada entrada é
+identificada por IP, porta de origem e sessão.
+
+O registro cria uma entrada somente quando essa combinação ainda não
+existe. Assim, uma nova tentativa de descoberta da mesma sessão não apaga
+o histórico de requisições já processadas. A proteção do estado fica
+concentrada em `EstadoServidor`, sem duplicar mecanismos de sincronização
+no subserviço de descoberta.
+
+#### (C) Principais estruturas e funções implementadas
+
+- **`descobrir_servidor(sock, porta, sessao, destino, intervalo)`**: envia
+  mensagens de descoberta, repete as tentativas e retorna o endereço do
+  primeiro servidor que responder com uma confirmação válida da sessão.
+- **`DescobertaServidor`**: reúne o acesso ao estado do servidor e a função
+  de envio utilizada para responder às solicitações de descoberta.
+- **`tratar(addr, sessao)`**: registra o cliente e envia a confirmação de
+  descoberta ao endereço de origem.
+- **`estado.registrar(addr, sessao)`**: insere uma sessão ainda desconhecida
+  na tabela de clientes, preservando o estado das sessões já registradas.
+- **`P.pack_descoberta()` e `P.pack_descoberta_ack()`**: montam as mensagens
+  binárias de solicitação e confirmação com o identificador da sessão.
+- **`P.unpack()`**: decodifica os datagramas recebidos e rejeita formatos
+  inválidos.
+- **`P.make_sender(sock)`**: fornece a função de envio UDP e permite usar a
+  simulação de perdas definida pelo protocolo.
+
+#### (D) Primitivas de comunicação utilizadas
+
+A comunicação entre cliente e servidor utiliza **sockets UDP**. A
+solicitação de descoberta é enviada por **broadcast** quando o destino
+padrão é utilizado, enquanto a confirmação é enviada por **unicast** ao
+endereço e à porta de origem do cliente.
+
+O cliente usa `recvfrom()` para receber a resposta e identificar seu
+remetente. O timeout configurado com `settimeout()` limita a espera por um
+datagrama em cada tentativa. Como UDP não garante entrega, a aplicação
+repete a descoberta até receber uma confirmação válida. Dentro do servidor,
+o acesso ao registro dos clientes é coordenado por um **`threading.Lock`**
+no objeto de estado compartilhado.
+
+### 6.3. Interface (`interface.py`)
+
+O subserviço de interface apresenta os eventos do cliente e do servidor no
+terminal. A implementação separa a produção das mensagens de sua escrita:
+os demais módulos colocam os eventos em uma fila, e uma thread dedicada
+formata os horários e escreve a saída. As classes `InterfaceCliente` e
+`InterfaceServidor` compartilham esse mecanismo por meio da classe
+`_Escritor`.
+
+#### (A) Implementação do subserviço e justificativas
+
+A classe `_Escritor` coordena o fluxo de exibição das mensagens:
+
+1. Define a saída, usando `sys.stdout` por padrão, cria uma
+   `queue.SimpleQueue` e prepara a thread de escrita.
+2. Inicia a thread quando `start()` é chamado pelo cliente ou pelo servidor.
+3. Recebe os eventos por meio de `emit(ts, texto)`, que coloca o horário e o
+   texto na fila sem escrever diretamente no terminal.
+4. Executa `_run()` na thread de escrita, aguardando uma mensagem e reunindo
+   as demais que já estiverem disponíveis em lotes de até 5.000 mensagens.
+5. Formata os horários e escreve cada lote com uma chamada a `write()` e
+   outra a `flush()`.
+6. Ao receber `stop()`, insere o sentinela `None` na fila e aguarda o término
+   da thread com `join()`.
+
+`InterfaceServidor` define as mensagens de início e de requisições novas,
+duplicadas ou fora de ordem. `InterfaceCliente` define as mensagens de
+servidor encontrado, respostas, timeouts, ACKs antigos e erros de entrada.
+Esses métodos montam o texto do evento e delegam sua exibição a `emit()`.
+
+Essa divisão evita que as threads responsáveis pela rede e pela leitura
+precisem aguardar cada operação de escrita no terminal. O agrupamento em
+lotes reduz a quantidade de chamadas de saída quando muitos eventos são
+produzidos, enquanto a base compartilhada mantém o mesmo formato de horário
+e o mesmo mecanismo de escrita nas duas interfaces.
+
+#### (B) Sincronização e acesso a dados
+
+A principal área de sincronização é a passagem de eventos das threads que
+os produzem para a thread de escrita. No cliente, por exemplo, a thread de
+leitura pode emitir erros enquanto a thread principal emite eventos da
+comunicação com o servidor. Ambas utilizam a mesma `queue.SimpleQueue`.
+
+Essa fila fornece operações seguras para uso entre threads, dispensando um
+lock manual para inserir e retirar mensagens. Somente a thread de escrita
+consome a fila e escreve na saída da interface, preservando a ordem em que
+os eventos foram enfileirados e evitando escritas simultâneas entre seus
+produtores.
+
+Os atributos usados para reutilizar o horário formatado também são
+acessados apenas pela thread de escrita. Já o encerramento usa um sentinela:
+as mensagens que aparecem antes de `None` na fila são escritas antes de a
+thread terminar, e `join()` faz o fluxo principal aguardar essa conclusão.
+Para esse mecanismo funcionar, os produtores devem concluir a emissão dos
+eventos antes do encerramento da interface.
+
+#### (C) Principais estruturas e funções implementadas
+
+- **`_Escritor`**: concentra a fila, a thread de escrita, a formatação dos
+  horários e o controle de início e encerramento da interface.
+- **`queue.SimpleQueue`**: transporta os pares `(timestamp, texto)` entre os
+  produtores de eventos e a thread que escreve no terminal.
+- **`start()` e `stop()`**: iniciam a thread e coordenam seu encerramento
+  por meio do sentinela `None` e de `join()`.
+- **`emit(ts, texto)`**: enfileira um evento para exibição posterior.
+- **`_run()`**: consome os eventos, reúne as mensagens disponíveis e escreve
+  os lotes na saída configurada.
+- **`_stamp(ts)`**: formata o horário e reutiliza o resultado enquanto o
+  segundo do timestamp não mudar.
+- **`InterfaceServidor.inicio()` e `requisicao()`**: apresentam os
+  contadores iniciais e os dados das requisições, incluindo as marcações
+  `DUP!!` e `OUT_OF_ORDER!!` quando necessário.
+- **`InterfaceCliente`**: fornece os métodos `servidor_encontrado()`,
+  `resposta()`, `timeout()`, `ack_antigo()` e `erro()` para apresentar os
+  eventos correspondentes do cliente.
+
+#### (D) Primitivas de comunicação utilizadas
+
+A comunicação interna da interface utiliza **`queue.SimpleQueue`**, uma
+fila sincronizada da biblioteca padrão do Python. Os produtores enviam os
+eventos com `put()`, e a thread de escrita recebe o primeiro evento do lote
+com `get()`, que aguarda quando a fila está vazia. Os demais eventos são
+retirados com `get_nowait()`, sem bloquear a formação do lote.
+
+A execução independente é fornecida por **`threading.Thread`**, e a espera
+pelo encerramento é feita com **`join()`**. A saída usa `write()` e `flush()`
+sobre `sys.stdout` ou sobre o objeto informado na criação da interface. O
+módulo não envia mensagens pela rede: recebe dos outros módulos os dados
+que serão apresentados ao usuário.
 
 ## 7. Decisões de projeto
 
