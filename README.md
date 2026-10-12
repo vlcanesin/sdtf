@@ -37,7 +37,9 @@ O servidor mantém duas estruturas **apenas em memória** (a persistência por r
 | `num_reqs` | Quantidade de requisições recebidas de todos os clientes |
 | `total_sum` | Valor total da soma acumulada |
 
-**Detecção de mensagens repetidas:** o campo `last_req` permite identificar duplicatas comparando-o com o identificador recebido (`id == last_req + 1` → nova; `id <= last_req` → duplicada; `id > last_req + 1` → houve perda - impossível se o cliente enviar mensagens seguintes somente após o recebimento de ACKs de mensagens já enviadas). Para reexibir a mensagem e reenviar o ack de uma duplicata sem somar novamente, os campos `last_num_reqs` e `last_total_sum` guardam a última resposta enviada ao cliente. Pode ser útil guardar também o último valor (`last_value`) recebido de cada cliente, já que a mensagem de duplicata exibe `value`.
+As informações de ambas as tabelas constam na classe `src.processamento.EstadoServidor`.
+
+**Detecção de mensagens repetidas:** o campo `last_req` permite identificar duplicatas comparando-o com o identificador recebido (`id == last_req + 1` → nova; `id < last_req + 1` → duplicada; `id > last_req + 1` → chegada fora de ordem -- impossível nesta implementação).
 
 ## Interface
 
@@ -85,8 +87,18 @@ Em seguida, lê números da entrada padrão (um por linha, **sem exibir nenhum p
 <data> <hora> server <ip_servidor> id_req <id> value <valor> num_reqs <n> total_sum <soma>
 ```
 
+Se o ACK de uma requisição não chegar dentro do tempo limite, o cliente retransmite a mesma requisição e exibe:
+
+```
+<data> <hora> server <ip_servidor> id_req <id> value <valor> TIMEOUT!! resending
+```
+
+Se o cliente receber um ACK cujo `id` seja diferente do da requisição
+pendente (por exemplo, um ACK atrasado de uma requisição já confirmada), ele
+o ignora e exibe:
+
+```
+<data> <hora> server <ip_servidor> DUP_ACK!! ignored id_ack <id_ack> (waiting id_req <id_req>)
+```
+
 O cliente usa uma thread para escrever mensagens na tela (e receber mensagens) e outra para ler a entrada do usuário (e enviar mensagens). `CTRL+C` ou `CTRL+D` encerram o processo.
-
-## Este repositório
-
-_Caminho dos arquivos principais._

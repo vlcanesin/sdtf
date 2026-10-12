@@ -3,145 +3,30 @@
 **INF01085 -- Trabalho Prático, Parte 1**
 
 Implementação de um serviço distribuído de soma utilizando Python 3 e
-UDP, sem bibliotecas externas. Testado em Linux.
+UDP, sem bibliotecas externas. Testado em Linux. Feito por Antonio de Pádua, 
+Kamille K. Pimentel, Victor L. R. Canesin e Vitor A. Arguilar.
 
 ## 1. Estrutura do projeto
 
-  -----------------------------------------------------------------------
-  Arquivo                             Responsabilidade
-  ----------------------------------- -----------------------------------
-  `servidor.py`                       Inicializa o servidor, recebe
-                                      mensagens UDP e encaminha cada
-                                      mensagem ao serviço correspondente.
+| Arquivo | Responsabilidade |
+|---|---|
+| `servidor.py` | Inicializa o servidor, recebe mensagens UDP e encaminha cada mensagem ao serviço correspondente. |
+| `cliente.py` | Coordena a entrada dos números, a descoberta do servidor e o envio das requisições de soma. |
+| `protocolo.py` | Define os tipos, os formatos binários e as funções de codificação e decodificação das mensagens. Também permite simular perdas de pacotes. |
+| `descoberta.py` | Implementa a descoberta do servidor por broadcast e a resposta de confirmação enviada ao cliente. |
+| `processamento.py` | Gerencia o processamento das requisições, os ACKs, as retransmissões e o estado dos clientes e dos acumuladores do servidor. |
+| `interface.py` | Exibe os eventos do cliente e do servidor por meio de uma thread dedicada à escrita no terminal. |
+| `teste_local.py` | Executa um teste automatizado com um servidor e vários clientes, comparando a soma obtida com a esperada. |
 
-  `cliente.py`                        Coordena a entrada dos números, a
-                                      descoberta do servidor e o envio
-                                      das requisições de soma.
 
-  `protocolo.py`                      Define os tipos, os formatos
-                                      binários e as funções de
-                                      codificação e decodificação das
-                                      mensagens. Também permite simular
-                                      perdas de pacotes.
+## 2. Como executar
 
-  `descoberta.py`                     Implementa a descoberta do servidor
-                                      por broadcast e a resposta de
-                                      confirmação enviada ao cliente.
-
-  `processamento.py`                  Gerencia o processamento das
-                                      requisições, os ACKs, as
-                                      retransmissões e o estado dos
-                                      clientes e dos acumuladores do
-                                      servidor.
-
-  `interface.py`                      Exibe os eventos do cliente e do
-                                      servidor por meio de uma thread
-                                      dedicada à escrita no terminal.
-
-  `teste_local.py`                    Executa um teste automatizado com
-                                      um servidor e vários clientes,
-                                      comparando a soma obtida com a
-                                      esperada.
-  -----------------------------------------------------------------------
-
-## 2. Requisitos
-
--   Python 3.
--   Terminal com acesso à pasta do projeto.
--   Rede que permita comunicação UDP entre os clientes e o servidor,
-    quando executados em máquinas diferentes.
--   `uv`, para criar e gerenciar o ambiente virtual.
-
-Todos os módulos do projeto utilizam exclusivamente a biblioteca padrão
-do Python. O projeto foi testado em Linux.
-
-## 3. Configuração do ambiente com `uv`
-
-Execute os comandos desta seção na pasta `src` do projeto, onde estão os
-arquivos `.py`.
-
-### 3.1. Instalar o `uv`
-
-Se o `uv` ainda não estiver instalado, escolha o comando correspondente
-ao seu sistema operacional.
-
-**macOS / Linux**
-
-``` bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-**Windows (PowerShell)**
-
-``` powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-
-Após a instalação, pode ser necessário abrir um novo terminal para que o
-comando `uv` fique disponível.
-
-### 3.2. Criar o ambiente virtual
-
-Na pasta do projeto, execute:
-
-``` bash
-uv venv
-```
-
-Isso cria um ambiente virtual chamado `.venv`.
-
-Para especificar uma versão do Python, por exemplo, Python 3.12:
-
-``` bash
-uv venv --python 3.12
-```
-
-### 3.3. Ativar o ambiente virtual
-
-Escolha o comando correspondente ao sistema operacional e ao terminal
-utilizado.
-
-**macOS / Linux (bash ou zsh)**
-
-``` bash
-source .venv/bin/activate
-```
-
-**Windows (PowerShell)**
-
-``` powershell
-.venv\Scripts\Activate.ps1
-```
-
-**Windows (Prompt de Comando --- CMD)**
-
-``` cmd
-.venv\Scripts\activate.bat
-```
-
-Após a ativação, o terminal geralmente exibirá `(.venv)` antes do
-caminho atual.
-
-### 3.4. Desativar o ambiente virtual
-
-Quando terminar de trabalhar no projeto, execute:
-
-``` bash
-deactivate
-```
-
-**Observação:** como o projeto utiliza apenas a biblioteca padrão do
-Python, não é necessário instalar dependências adicionais. O ambiente
-virtual serve para isolar o ambiente Python do projeto.
-
-## 4. Como executar
-
-Os comandos abaixo pressupõem que o ambiente virtual esteja ativado. Se
+Os comandos abaixo pressupõem que um ambiente virtual esteja ativado. Se
 não estiver usando um ambiente virtual, você pode executar os programas
 com `python3` no macOS/Linux ou com `python` no Windows, conforme a
 instalação disponível.
 
-### 4.1. Servidor
+### 2.1. Servidor
 
 Em uma máquina que atuará como servidora, execute:
 
@@ -162,7 +47,7 @@ pelos clientes correspondentes.
 O servidor permanece ativo, aguardando mensagens de descoberta e
 requisições dos clientes.
 
-### 4.2. Cliente
+### 2.2. Cliente
 
 Em cada máquina cliente, execute:
 
@@ -193,7 +78,7 @@ Para encerrar a entrada de dados:
     entrada.
 -   `Ctrl+C`: interrompe o cliente.
 
-### 4.3. Execução na mesma máquina
+### 2.3. Execução na mesma máquina
 
 Abra dois terminais e ative o ambiente virtual em ambos.
 
@@ -213,7 +98,7 @@ O segundo argumento é opcional e define o endereço usado na descoberta.
 Ele é útil para testes locais, pois substitui o broadcast padrão
 `255.255.255.255`.
 
-### 4.4. Entrada redirecionada
+### 2.4. Entrada redirecionada
 
 Também é possível enviar números a partir de um comando ou arquivo, sem
 digitá-los manualmente. Por exemplo, em ambientes com o comando `seq`:
@@ -225,9 +110,13 @@ seq 1 1000000 | python cliente.py 4000
 Nesse exemplo, o cliente lê os números de 1 a 1.000.000 e os envia
 sequencialmente ao servidor.
 
-## 5. Testes e configurações
+### 2.5. Logs
 
-### 5.1. Teste automatizado
+Foram implementados logs de debug em alguns pontos do programa para facilitar a depuração do programa.
+Eles podem ser ativados a partir da flag `--show_logs` tanto no cliente quanto no servidor.
+
+## 3. Testes
+### 3.1. Teste automatizado
 
 O arquivo `teste_local.py` inicia um servidor e vários clientes na mesma
 máquina, gera números aleatórios e verifica se a soma registrada pelo
@@ -270,27 +159,33 @@ execução, a taxa de requisições por segundo, as duplicatas registradas e
 a comparação entre as somas. Retorna código de saída `0` se o teste
 passar ou `1` se falhar.
 
-### 5.2. Variáveis de ambiente
+### 3.2 Regressão de sessões
+
+Na raiz do repositório, execute os testes determinísticos (sem rede):
+
+```bash
+python -m unittest discover -s test -p "test_sessoes.py" -v
+```
+
+Para testar o servidor real via UDP em loopback, incluindo o fechamento e a reabertura de um socket cliente na mesma porta:
+
+```bash
+python -m unittest discover -s test -p "test_sessoes_udp.py" -v
+```
+
+Esses testes verificam isolamento entre sessões, descoberta repetida, duplicatas atrasadas, ACKs de outra sessão, 
+retransmissões e validação dos formatos. Os testes UDP precisam de permissão de comunicação local e encerram os 
+servidores que iniciam.
+
+## 4. Variáveis de ambiente
 
 As variáveis abaixo são opcionais e permitem configurar o comportamento
 do cliente e dos testes.
 
-  -----------------------------------------------------------------------
-  Variável                Função                  Padrão
-  ----------------------- ----------------------- -----------------------
-  `SD_TIMEOUT_MS`         Define o tempo de       `10`
-                          espera do cliente por   
-                          uma resposta, em        
-                          milissegundos. Após o   
-                          timeout, a requisição é 
-                          reenviada.              
-
-  `SD_LOSS`               Define a fração de      `0`
-                          pacotes descartados     
-                          artificialmente durante 
-                          o envio, para testar a  
-                          tolerância a perdas.    
-  -----------------------------------------------------------------------
+| Variável | Função | Padrão |
+|---|---|---|
+| `SD_TIMEOUT_MS` | Define o tempo de espera do cliente por uma resposta, em milissegundos. Após o timeout, a requisição é reenviada. | `10` |          
+| `SD_LOSS` | Define a fração de pacotes descartados artificialmente durante o envio, para testar a tolerância a perdas. | `0` |
 
 **Configurar um timeout de 50 milissegundos** (exemplo para
 macOS/Linux):
@@ -299,30 +194,465 @@ macOS/Linux):
 SD_TIMEOUT_MS=50 python3 cliente.py 4000 127.0.0.1
 ```
 
-**Simular 20% de perda de pacotes no teste automatizado:**
-
-``` bash
-python teste_local.py 4 500 0.2
-```
-
 A simulação de perdas é destinada a testes. Sem `SD_LOSS` configurada, o
 envio utiliza diretamente o método `sendto` do socket.
 
-## 6. Detalhes da implementação
+## 5. Detalhes da implementação
 
 Esta seção descreve a organização interna dos módulos, incluindo suas
 principais funções, classes, threads e mecanismos de comunicação. Os
 detalhes de cada arquivo podem ser ampliados pelos responsáveis por sua
 implementação.
 
-### 6.1. Cliente (`cliente.py`)
+### 5.1. Protocolo (`protocolo.py`)
+
+O protocolo (importado nos scripts como `P`) define a estrutura das mensagens e as funções responsáveis por serializar 
+(_pack_) e desserializar (_unpack_) os dados. Foram definidos 3 tipos de mensagens:
+
+- `_DESCOBERTA`: contém um byte para diferenciar mensagens de descoberta de ACKs de 
+                 descoberta e um campo de 16 bytes com o identificador de sessão.
+- `_REQ`: contém um byte para indicar que a mensagem é uma requisição de um cliente,
+          um campo de 16 bytes para identificar a sessão, o id da requisição e o
+          valor a ser somado.
+- `_ACK`: contém um byte para indicar que a mensagem é um ACK de uma requisição,
+          um campo de 16 bytes para identificar a sessão, o id da requisição à qual o
+          ACK responde, o número de requisições atendidas pelo servidor até o momento
+          e o valor da soma total logo após o processamento da requisição.
+
+O script também define a função `make_sender`, que retorna uma função com uma taxa de
+perdas igual à definida na variável de ambiente `SD_LOSS`.
+
+### 5.2. Descoberta (`descoberta.py`)
+
+O subserviço de descoberta permite que o cliente localize o servidor antes
+de enviar os números para processamento. A implementação separa o papel
+ativo do cliente, que envia mensagens de descoberta, do papel passivo do
+servidor, que registra o cliente e responde com uma confirmação. Os formatos
+das mensagens e a função de envio são fornecidos pelo módulo `protocolo.py`.
+
+#### (A) Implementação do subserviço e justificativas
+
+A função `descobrir_servidor()` coordena a descoberta no lado do cliente:
+
+1. Prepara a função de envio com `P.make_sender(sock)` e monta uma mensagem
+`DESCOBERTA` contendo o identificador da sessão do cliente.
+2. Configura o timeout do socket com o intervalo informado, cujo padrão é
+de um segundo.
+3. Envia a mensagem para a porta informada, usando por padrão o endereço de
+broadcast `255.255.255.255`. Um destino específico também pode ser usado,
+como o endereço de loopback em testes locais.
+4. Aguarda um datagrama e o decodifica com `P.unpack()`. Se o tempo de espera
+terminar, inicia uma nova tentativa de envio.
+5. Aceita apenas uma mensagem `DESCOBERTA_ACK` com a mesma sessão e retorna
+o par `(IP, porta)` do servidor que enviou a confirmação.
+
+No lado do servidor, a classe `DescobertaServidor` recebe o estado
+compartilhado e o socket já criado. Seu método `tratar(addr, sessao)` é
+chamado pelo loop principal do servidor quando uma mensagem de descoberta
+é recebida. Ele registra o cliente por meio de `estado.registrar()` e envia
+um `DESCOBERTA_ACK` diretamente ao endereço de origem, mantendo a mesma
+sessão na resposta.
+
+O uso de broadcast permite localizar um servidor sem conhecer previamente
+seu endereço IP. A resposta em unicast direciona a confirmação somente ao
+cliente solicitante. A repetição das tentativas permite lidar com perdas
+da solicitação ou da confirmação, sem exigir uma conexão persistente.
+
+#### (B) Sincronização e acesso a dados
+
+O módulo não cria threads próprias. No cliente, a descoberta é executada
+pela thread principal antes do início do envio das requisições. No servidor,
+o método `tratar()` é executado pelo mesmo loop que recebe e encaminha os
+datagramas aos demais subserviços.
+
+O dado compartilhado relevante é a tabela de clientes de `EstadoServidor`.
+A descoberta não modifica essa tabela diretamente: chama `registrar()`, que
+protege a consulta e a inserção com um `threading.Lock`. Cada entrada é
+identificada por IP, porta de origem e sessão.
+
+O registro cria uma entrada somente quando essa combinação ainda não
+existe. Assim, uma nova tentativa de descoberta da mesma sessão não apaga
+o histórico de requisições já processadas. A proteção do estado fica
+concentrada em `EstadoServidor`, sem duplicar mecanismos de sincronização
+no subserviço de descoberta.
+
+#### (C) Principais estruturas e funções implementadas
+
+- **`descobrir_servidor(sock, porta, sessao, destino, intervalo)`**: envia
+mensagens de descoberta, repete as tentativas e retorna o endereço do
+primeiro servidor que responder com uma confirmação válida da sessão.
+- **`DescobertaServidor`**: reúne o acesso ao estado do servidor e a função
+de envio utilizada para responder às solicitações de descoberta.
+- **`tratar(addr, sessao)`**: registra o cliente e envia a confirmação de
+descoberta ao endereço de origem.
+- **`estado.registrar(addr, sessao)`**: insere uma sessão ainda desconhecida
+na tabela de clientes, preservando o estado das sessões já registradas.
+- **`P.pack_descoberta()` e `P.pack_descoberta_ack()`**: montam as mensagens
+binárias de solicitação e confirmação com o identificador da sessão.
+- **`P.unpack()`**: decodifica os datagramas recebidos e rejeita formatos
+inválidos.
+- **`P.make_sender(sock)`**: fornece a função de envio UDP e permite usar a
+simulação de perdas definida pelo protocolo.
+
+#### (D) Primitivas de comunicação utilizadas
+
+A comunicação entre cliente e servidor utiliza **sockets UDP**. A
+solicitação de descoberta é enviada por **broadcast** quando o destino
+padrão é utilizado, enquanto a confirmação é enviada por **unicast** ao
+endereço e à porta de origem do cliente.
+
+O cliente usa `recvfrom()` para receber a resposta e identificar seu
+remetente. O timeout configurado com `settimeout()` limita a espera por um
+datagrama em cada tentativa. Como UDP não garante entrega, a aplicação
+repete a descoberta até receber uma confirmação válida. Dentro do servidor,
+o acesso ao registro dos clientes é coordenado por um **`threading.Lock`**
+no objeto de estado compartilhado.
+
+### 5.3. Processamento (`processamento.py`)
+
+O subserviço de processamento implementa a lógica central do protocolo: no
+servidor, decide se uma requisição deve ser somada e responde com um ACK; no
+cliente, envia uma requisição por vez e só avança quando recebe o ACK
+correspondente.
+
+#### (A) Implementação do subserviço e justificativas
+
+**Lado do servidor.** O método `ProcessamentoServidor.tratar(addr, sessao,
+id_req, valor)` é chamado pelo loop principal do servidor para cada
+`REQUISICAO` recebida:
+
+1. Chama `estado.processar()`, que valida o ID da requisição e, se for o caso,
+   atualiza os acumuladores.
+2. Se o resultado for `STATUS_ERRO` (cliente não registrado), a requisição é
+   ignorada e nenhum ACK é enviado.
+3. Nos demais casos, envia ao cliente um ACK com o último ID processado dele,
+   o número de requisições registrado nesse momento e a soma total
+   correspondente.
+4. Notifica a interface conforme o status: `STATUS_NOVA` exibe a requisição
+   processada; `STATUS_DUP` exibe novamente os dados da última requisição
+   registrada; `STATUS_FORA_ORDEM` exibe a requisição recebida junto com o ID
+   esperado.
+
+A decisão de processar é tomada em `EstadoServidor.processar()`. O servidor
+calcula `esperado = last_req + 1` para a sessão do cliente e compara com o ID
+recebido:
+
+- `id_req == esperado`: requisição nova. O servidor incrementa `num_reqs`,
+  soma o valor a `total_sum` (limitado a 64 bits por `P.MASK64`) e atualiza a
+  entrada do cliente.
+- `id_req < esperado`: duplicata, geralmente uma retransmissão cujo ACK foi
+  perdido. Nada é somado e o ACK repete os dados da última requisição
+  processada.
+- `id_req > esperado`: requisição fora de ordem. Também não altera os
+  acumuladores.
+
+Responder a duplicatas com o ACK do último ID processado é o que permite ao
+cliente se recuperar da perda de um ACK. O cliente retransmite, o servidor
+reconhece a duplicata sem somar de novo e devolve um ACK cujo ID coincide com
+a requisição pendente.
+
+**Lado do cliente.** O método `ProcessamentoCliente.enviar(valor)` executa o
+ciclo stop-and-wait:
+
+1. Monta a requisição com o ID atual (`proximo_id`) e a envia ao servidor.
+2. Aguarda um datagrama com `recvfrom()`. Se o timeout do socket expirar,
+   registra o evento na interface e reenvia o mesmo pacote.
+3. Descarta mensagens inválidas, mensagens que não sejam ACK e mensagens vindas
+   de um endereço diferente do servidor.
+4. Descarta ACKs cuja sessão seja diferente da do cliente, pois eles pertencem
+   a outra execução e não confirmam requisições desta.
+5. Se o ID do ACK for igual ao da requisição, exibe a resposta, incrementa
+   `proximo_id` e retorna. Caso contrário, trata o ACK como antigo (resposta
+   atrasada de uma requisição anterior), registra o evento e continua
+   esperando.
+
+O timeout padrão é de 10 ms e pode ser alterado por `SD_TIMEOUT_MS`.
+Aguardar o ACK antes de enviar o próximo número mantém no máximo uma
+requisição pendente por cliente, o que simplifica a verificação da ordem no
+servidor, que só precisa guardar o último ID processado de cada sessão.
+
+#### (B) Sincronização e acesso a dados
+
+O principal dado compartilhado é o `EstadoServidor`, que contém a tabela de
+clientes, `num_reqs` e `total_sum`. Um único `threading.Lock` protege todos
+esses dados. `registrar()` e `processar()` executam a consulta e a modificação
+dentro de `with self.lock`, de modo que a verificação do ID esperado e a
+atualização dos acumuladores formam uma seção crítica. Assim, duas
+chamadas concorrentes não poderiam somar a mesma requisição duas vezes nem
+perder uma atualização de `total_sum`.
+
+Na implementação atual, o servidor tem um único loop de recepção e, portanto,
+uma única thread acessa o estado. O lock é uma salvaguarda para eventuais
+threads adicionais. 
+
+No cliente, o módulo não cria threads nem usa locks. `enviar()` é chamado
+apenas pela thread principal, e a única comunicação com outra thread é a
+emissão de eventos para a interface, que usa uma fila própria.
+
+#### (C) Principais estruturas e funções implementadas
+
+- **`STATUS_ERRO`, `STATUS_NOVA`, `STATUS_DUP`, `STATUS_FORA_ORDEM`**: códigos
+  que classificam o resultado do processamento de uma requisição.
+- **`EntradaCliente`**: guarda, para cada sessão, o último ID processado
+  (`last_req`), o último valor somado (`last_value`) e os totais registrados
+  naquele momento (`last_num_reqs`, `last_total_sum`). Usa `__slots__` para
+  reduzir o consumo de memória por cliente.
+- **`EstadoServidor`**: reúne a tabela de clientes, os acumuladores globais e o
+  lock que os protege.
+- **`registrar(addr, sessao)`**: cria a entrada de uma sessão ainda desconhecida,
+  sem reiniciar uma entrada já existente.
+- **`processar(addr, sessao, id_req, valor)`**: valida o ID, atualiza os
+  acumuladores quando a requisição é nova e retorna o status, a entrada do
+  cliente e o ID esperado.
+- **`ProcessamentoServidor.tratar()`**: aplica `processar()`, envia o ACK e
+  notifica a interface.
+- **`ProcessamentoCliente`**: guarda o socket, o endereço do servidor, a sessão
+  e o próximo ID de requisição.
+- **`enviar(valor)`**: envia uma requisição e a retransmite até receber o ACK
+  correspondente.
+
+#### (D) Primitivas de comunicação utilizadas
+
+A comunicação usa **sockets UDP**. O servidor responde com `sendto()`, por meio
+da função de envio criada por `P.make_sender()`, que também permite simular
+perdas. O cliente usa `recvfrom()` para receber o ACK e conferir o endereço de
+origem, e `settimeout()` para limitar a espera. A exceção `socket.timeout`
+dispara a retransmissão.
+
+Como o UDP não garante entrega, ordem nem ausência de duplicatas, essas
+garantias são construídas pela aplicação: IDs sequenciais, ACK para cada
+requisição, retransmissão por timeout e detecção de duplicatas no servidor. A
+exclusão mútua no estado do servidor é feita por **`threading.Lock`**.
+
+#### Problemas e cuidados tratados na implementação
+
+- **Perda da requisição:** o cliente não recebe o ACK, o timeout expira e a
+  mesma requisição é reenviada.
+- **Perda do ACK:** o cliente retransmite, o servidor identifica a duplicata
+  (`id_req < esperado`) e responde sem somar de novo.
+- **ACKs atrasados:** um ACK com ID diferente do esperado é ignorado e
+  registrado como ACK antigo, para não ser confundido com a confirmação da
+  requisição atual.
+- **Sessões diferentes:** o ACK só é aceito se trouxer a sessão do cliente, de
+  modo que respostas de uma execução anterior na mesma porta não confirmam
+  requisições da execução atual.
+- **Overflow:** a soma é truncada em 64 bits com `P.MASK64`.
+- **Cliente não registrado:** o servidor descarta a requisição e não responde.
+  Nesse caso o cliente continuará retransmitindo, portanto a descoberta deve
+  ocorrer antes do envio das requisições.
+
+### 5.4. Interface (`interface.py`)
+
+  O subserviço de interface apresenta os eventos do cliente e do servidor no
+  terminal. A implementação separa a produção das mensagens de sua escrita:
+  os demais módulos colocam os eventos em uma fila, e uma thread dedicada
+  formata os horários e escreve a saída. As classes `InterfaceCliente` e
+  `InterfaceServidor` compartilham esse mecanismo por meio da classe
+  `_Escritor`.
+
+#### (A) Implementação do subserviço e justificativas
+
+  A classe `_Escritor` coordena o fluxo de exibição das mensagens:
+
+  1. Define a saída, usando `sys.stdout` por padrão, cria uma
+  `queue.SimpleQueue` e prepara a thread de escrita.
+  2. Inicia a thread quando `start()` é chamado pelo cliente ou pelo servidor.
+  3. Recebe os eventos por meio de `emit(ts, texto)`, que coloca o horário e o
+  texto na fila sem escrever diretamente no terminal.
+  4. Executa `_run()` na thread de escrita, aguardando uma mensagem e reunindo
+  as demais que já estiverem disponíveis em lotes de até 5.000 mensagens.
+  5. Formata os horários e escreve cada lote com uma chamada a `write()` e
+  outra a `flush()`.
+  6. Ao receber `stop()`, insere o sentinela `None` na fila e aguarda o término
+  da thread com `join()`.
+
+  `InterfaceServidor` define as mensagens de início e de requisições novas,
+  duplicadas ou fora de ordem. `InterfaceCliente` define as mensagens de
+  servidor encontrado, respostas, timeouts, ACKs antigos e erros de entrada.
+  Esses métodos montam o texto do evento e delegam sua exibição a `emit()`.
+
+  Essa divisão evita que as threads responsáveis pela rede e pela leitura
+  precisem aguardar cada operação de escrita no terminal. O agrupamento em
+  lotes reduz a quantidade de chamadas de saída quando muitos eventos são
+  produzidos, enquanto a base compartilhada mantém o mesmo formato de horário
+  e o mesmo mecanismo de escrita nas duas interfaces.
+
+#### (B) Sincronização e acesso a dados
+
+  A principal área de sincronização é a passagem de eventos das threads que
+  os produzem para a thread de escrita. No cliente, por exemplo, a thread de
+  leitura pode emitir erros enquanto a thread principal emite eventos da
+  comunicação com o servidor. Ambas utilizam a mesma `queue.SimpleQueue`.
+
+  Essa fila fornece operações seguras para uso entre threads, dispensando um
+  lock manual para inserir e retirar mensagens. Somente a thread de escrita
+  consome a fila e escreve na saída da interface, preservando a ordem em que
+  os eventos foram enfileirados e evitando escritas simultâneas entre seus
+  produtores.
+
+  Os atributos usados para reutilizar o horário formatado também são
+  acessados apenas pela thread de escrita. Já o encerramento usa um sentinela:
+  as mensagens que aparecem antes de `None` na fila são escritas antes de a
+  thread terminar, e `join()` faz o fluxo principal aguardar essa conclusão.
+  Para esse mecanismo funcionar, os produtores devem concluir a emissão dos
+  eventos antes do encerramento da interface.
+
+#### (C) Principais estruturas e funções implementadas
+
+  - **`_Escritor`**: concentra a fila, a thread de escrita, a formatação dos
+  horários e o controle de início e encerramento da interface.
+  - **`queue.SimpleQueue`**: transporta os pares `(timestamp, texto)` entre os
+  produtores de eventos e a thread que escreve no terminal.
+  - **`start()` e `stop()`**: iniciam a thread e coordenam seu encerramento
+  por meio do sentinela `None` e de `join()`.
+  - **`emit(ts, texto)`**: enfileira um evento para exibição posterior.
+  - **`_run()`**: consome os eventos, reúne as mensagens disponíveis e escreve
+  os lotes na saída configurada.
+  - **`_stamp(ts)`**: formata o horário e reutiliza o resultado enquanto o
+  segundo do timestamp não mudar.
+  - **`InterfaceServidor.inicio()` e `requisicao()`**: apresentam os
+  contadores iniciais e os dados das requisições, incluindo as marcações
+  `DUP!!` e `OUT_OF_ORDER!!` quando necessário.
+  - **`InterfaceCliente`**: fornece os métodos `servidor_encontrado()`,
+  `resposta()`, `timeout()`, `ack_antigo()` e `erro()` para apresentar os
+  eventos correspondentes do cliente.
+
+#### (D) Primitivas de comunicação utilizadas
+
+  A comunicação interna da interface utiliza **`queue.SimpleQueue`**, uma
+  fila sincronizada da biblioteca padrão do Python. Os produtores enviam os
+  eventos com `put()`, e a thread de escrita recebe o primeiro evento do lote
+  com `get()`, que aguarda quando a fila está vazia. Os demais eventos são
+  retirados com `get_nowait()`, sem bloquear a formação do lote.
+
+  A execução independente é fornecida por **`threading.Thread`**, e a espera
+  pelo encerramento é feita com **`join()`**. A saída usa `write()` e `flush()`
+  sobre `sys.stdout` ou sobre o objeto informado na criação da interface. O
+  módulo não envia mensagens pela rede: recebe dos outros módulos os dados
+  que serão apresentados ao usuário.
+
+### 5.5. Servidor (`servidor.py`)
+
+`servidor.py` é o ponto de entrada do lado servidor. Ele cria o socket UDP, monta
+os subserviços de descoberta, processamento e interface, e executa um loop que
+recebe cada datagrama, o decodifica e o encaminha ao subserviço responsável.
+Toda a lógica de protocolo fica nos outros módulos; `servidor.py` apenas
+inicializa os componentes e faz o roteamento das mensagens.
+
+#### (A) Implementação e justificativas
+
+A função `main()` coordena o ciclo de vida do servidor:
+
+1. Interpreta os argumentos com `interpretar_argumentos()`: a porta UDP e a
+   flag opcional `--show_logs`, que controla a exibição dos logs de debug.
+   A configuração do `stderr` é feita por `configurar_stderr()`.
+2. Cria um socket UDP e ativa `SO_REUSEADDR`.
+3. Solicita um buffer de recepção de 16 MiB com `SO_RCVBUF`. Se o sistema não
+   permitir, registra um aviso e segue com o tamanho padrão.
+4. Associa o socket a todas as interfaces (`bind(('', porta))`).
+5. Cria `EstadoServidor`, `InterfaceServidor`, `DescobertaServidor` e
+   `ProcessamentoServidor`, compartilhando o mesmo socket e o mesmo estado.
+6. Registra um tratador para `SIGTERM` que gera `KeyboardInterrupt`, para que o
+   encerramento por esse sinal siga o mesmo caminho de um `Ctrl+C`.
+7. Inicia a interface e exibe os contadores iniciais.
+8. Entra no loop de recepção.
+
+Em cada iteração do loop, o servidor lê um datagrama com `recvfrom(64)` e o
+decodifica com `P.unpack()`:
+
+- se a mensagem for inválida (`None`), ela é descartada e um aviso é
+  registrado;
+- se for `REQUISICAO`, é encaminhada a `processamento.tratar()`;
+- se for `DESCOBERTA`, é encaminhada a `descoberta.tratar()`;
+- qualquer outro tipo é registrado como inesperado e ignorado.
+
+Algumas decisões merecem justificativa:
+
+- **Vincular a todas as interfaces:** o `bind` em `''` permite receber tanto
+  mensagens unicast quanto o broadcast da descoberta.
+- **Buffer de 16 MiB:** com UDP, datagramas que chegam com o buffer cheio são
+  descartados pelo sistema. Um buffer maior absorve rajadas de requisições
+  vindas de vários clientes. O sistema operacional pode limitar o valor
+  efetivo.
+- **Loop único:** processar as mensagens em sequência, em uma só thread,
+  preserva a ordem de chegada e dispensa coordenação entre threads de
+  recepção.
+- **Tratamento de `SIGTERM`:** garante que o servidor encerre a interface e
+  feche o socket mesmo quando é finalizado por outro processo, como ocorre nos
+  testes automatizados.
+
+#### (B) Sincronização e acesso a dados
+
+O servidor tem duas threads:
+
+- a **thread principal**, que executa o loop de recepção e chama os
+  subserviços de descoberta e processamento;
+- a **thread de escrita da interface**, criada por `ui.start()`, que consome os
+  eventos da fila e escreve no terminal.
+
+O estado compartilhado (`EstadoServidor`) é acessado somente pela thread
+principal. A comunicação com a thread da
+interface ocorre apenas pela fila interna de `InterfaceServidor`, de modo que
+`servidor.py` não precisa de nenhum mecanismo de sincronização adicional.
+
+O bloco `finally` garante o encerramento ordenado: primeiro `ui.stop()`, que
+insere o sentinela na fila e aguarda a thread de escrita terminar (as
+mensagens já enfileiradas são escritas antes), e depois `sock.close()`. Como o
+loop de recepção, único produtor de eventos, já terminou nesse ponto, nenhum
+evento é emitido após o encerramento da interface.
+
+#### (C) Principais estruturas e funções implementadas
+
+- **`interpretar_argumentos()`**: define e interpreta a porta e a flag
+  `--show_logs` com `argparse`.
+- **`main()`**: inicializa o socket, o estado e os subserviços, e executa o
+  loop de recepção e o encerramento.
+- **Socket UDP**: único ponto de entrada de todas as mensagens dos clientes,
+  compartilhado com os subserviços para o envio das respostas.
+- **`EstadoServidor`**: estado global do servidor (clientes, número de
+  requisições e soma total).
+- **`DescobertaServidor`**: trata as mensagens `DESCOBERTA`.
+- **`ProcessamentoServidor`**: trata as mensagens `REQUISICAO`.
+- **`InterfaceServidor`**: exibe os eventos do servidor.
+- **Tratador de `SIGTERM`**: converte o sinal em `KeyboardInterrupt`.
+
+#### (D) Primitivas de comunicação utilizadas
+
+O servidor usa um **socket UDP** (`socket.AF_INET`, `socket.SOCK_DGRAM`) criado
+uma única vez e associado à porta informada com `bind()`. Como UDP não tem
+conexão, não há `listen()` nem `accept()`: um mesmo socket recebe os datagramas
+de todos os clientes com `recvfrom()`, que também informa o endereço do
+remetente, necessário para identificar o cliente e responder a ele. As opções
+`SO_REUSEADDR` e `SO_RCVBUF` são configuradas com `setsockopt()`.
+
+Para o encerramento, o servidor usa o módulo `signal` e o tratamento da
+exceção `KeyboardInterrupt`. A comunicação com a thread da interface é feita
+pela fila descrita na seção 5.6.
+
+#### Problemas e cuidados tratados na implementação
+
+- **Datagramas inválidos:** como qualquer processo pode enviar dados à porta do
+  servidor, toda mensagem passa por `P.unpack()` antes de ser usada, e
+  formatos inválidos são descartados sem interromper o servidor.
+- **Rajadas de requisições:** o buffer de recepção ampliado reduz perdas
+  quando muitos clientes enviam ao mesmo tempo. As perdas que ainda ocorrerem
+  são tratadas pela retransmissão do cliente.
+- **Tamanho de leitura:** `recvfrom(64)` é suficiente para as mensagens de
+  tamanho fixo do protocolo.
+- **Encerramento limpo:** a conversão de `SIGTERM` e o bloco `finally`
+  asseguram que a interface escreva as mensagens pendentes e que o socket seja
+  fechado mesmo em caso de interrupção.
+- **Logs de depuração:** são controlados por `--show_logs`, sem interferir na
+  saída normal da interface.
+
+### 5.6. Cliente (`cliente.py`)
 
 O cliente recebe números digitados pelo usuário e os encaminha ao servidor
 para que sejam somados. A implementação separa a leitura da entrada do
 processamento das requisições, usa UDP para a comunicação entre cliente e
 servidor e delega a lógica do protocolo ao módulo `processamento.py`.
 
-#### (A) Implementação do subserviço e justificativas
+#### (A) Implementação e justificativas
 
 A função `main()` coordena o ciclo de vida do cliente:
 
@@ -420,185 +750,9 @@ cliente delega o tratamento de timeouts e retransmissões a
 terminal. Ao encerrar, o cliente chama `ui.stop()` e fecha o socket, liberando
 os recursos utilizados.
 
-### 6.2. Descoberta (`descoberta.py`)
+## 6. Decisões de projeto
 
-O subserviço de descoberta permite que o cliente localize o servidor antes
-de enviar os números para processamento. A implementação separa o papel
-ativo do cliente, que envia mensagens de descoberta, do papel passivo do
-servidor, que registra o cliente e responde com uma confirmação. Os formatos
-das mensagens e a função de envio são fornecidos pelo módulo `protocolo.py`.
-
-#### (A) Implementação do subserviço e justificativas
-
-A função `descobrir_servidor()` coordena a descoberta no lado do cliente:
-
-1. Prepara a função de envio com `P.make_sender(sock)` e monta uma mensagem
-   `DESCOBERTA` contendo o identificador da sessão do cliente.
-2. Configura o timeout do socket com o intervalo informado, cujo padrão é
-   de um segundo.
-3. Envia a mensagem para a porta informada, usando por padrão o endereço de
-   broadcast `255.255.255.255`. Um destino específico também pode ser usado,
-   como o endereço de loopback em testes locais.
-4. Aguarda um datagrama e o decodifica com `P.unpack()`. Se o tempo de espera
-   terminar, inicia uma nova tentativa de envio.
-5. Aceita apenas uma mensagem `DESCOBERTA_ACK` com a mesma sessão e retorna
-   o par `(IP, porta)` do servidor que enviou a confirmação.
-
-No lado do servidor, a classe `DescobertaServidor` recebe o estado
-compartilhado e o socket já criado. Seu método `tratar(addr, sessao)` é
-chamado pelo loop principal do servidor quando uma mensagem de descoberta
-é recebida. Ele registra o cliente por meio de `estado.registrar()` e envia
-um `DESCOBERTA_ACK` diretamente ao endereço de origem, mantendo a mesma
-sessão na resposta.
-
-O uso de broadcast permite localizar um servidor sem conhecer previamente
-seu endereço IP. A resposta em unicast direciona a confirmação somente ao
-cliente solicitante. A repetição das tentativas permite lidar com perdas
-da solicitação ou da confirmação, sem exigir uma conexão persistente.
-
-#### (B) Sincronização e acesso a dados
-
-O módulo não cria threads próprias. No cliente, a descoberta é executada
-pela thread principal antes do início do envio das requisições. No servidor,
-o método `tratar()` é executado pelo mesmo loop que recebe e encaminha os
-datagramas aos demais subserviços.
-
-O dado compartilhado relevante é a tabela de clientes de `EstadoServidor`.
-A descoberta não modifica essa tabela diretamente: chama `registrar()`, que
-protege a consulta e a inserção com um `threading.Lock`. Cada entrada é
-identificada por IP, porta de origem e sessão.
-
-O registro cria uma entrada somente quando essa combinação ainda não
-existe. Assim, uma nova tentativa de descoberta da mesma sessão não apaga
-o histórico de requisições já processadas. A proteção do estado fica
-concentrada em `EstadoServidor`, sem duplicar mecanismos de sincronização
-no subserviço de descoberta.
-
-#### (C) Principais estruturas e funções implementadas
-
-- **`descobrir_servidor(sock, porta, sessao, destino, intervalo)`**: envia
-  mensagens de descoberta, repete as tentativas e retorna o endereço do
-  primeiro servidor que responder com uma confirmação válida da sessão.
-- **`DescobertaServidor`**: reúne o acesso ao estado do servidor e a função
-  de envio utilizada para responder às solicitações de descoberta.
-- **`tratar(addr, sessao)`**: registra o cliente e envia a confirmação de
-  descoberta ao endereço de origem.
-- **`estado.registrar(addr, sessao)`**: insere uma sessão ainda desconhecida
-  na tabela de clientes, preservando o estado das sessões já registradas.
-- **`P.pack_descoberta()` e `P.pack_descoberta_ack()`**: montam as mensagens
-  binárias de solicitação e confirmação com o identificador da sessão.
-- **`P.unpack()`**: decodifica os datagramas recebidos e rejeita formatos
-  inválidos.
-- **`P.make_sender(sock)`**: fornece a função de envio UDP e permite usar a
-  simulação de perdas definida pelo protocolo.
-
-#### (D) Primitivas de comunicação utilizadas
-
-A comunicação entre cliente e servidor utiliza **sockets UDP**. A
-solicitação de descoberta é enviada por **broadcast** quando o destino
-padrão é utilizado, enquanto a confirmação é enviada por **unicast** ao
-endereço e à porta de origem do cliente.
-
-O cliente usa `recvfrom()` para receber a resposta e identificar seu
-remetente. O timeout configurado com `settimeout()` limita a espera por um
-datagrama em cada tentativa. Como UDP não garante entrega, a aplicação
-repete a descoberta até receber uma confirmação válida. Dentro do servidor,
-o acesso ao registro dos clientes é coordenado por um **`threading.Lock`**
-no objeto de estado compartilhado.
-
-### 6.3. Interface (`interface.py`)
-
-O subserviço de interface apresenta os eventos do cliente e do servidor no
-terminal. A implementação separa a produção das mensagens de sua escrita:
-os demais módulos colocam os eventos em uma fila, e uma thread dedicada
-formata os horários e escreve a saída. As classes `InterfaceCliente` e
-`InterfaceServidor` compartilham esse mecanismo por meio da classe
-`_Escritor`.
-
-#### (A) Implementação do subserviço e justificativas
-
-A classe `_Escritor` coordena o fluxo de exibição das mensagens:
-
-1. Define a saída, usando `sys.stdout` por padrão, cria uma
-   `queue.SimpleQueue` e prepara a thread de escrita.
-2. Inicia a thread quando `start()` é chamado pelo cliente ou pelo servidor.
-3. Recebe os eventos por meio de `emit(ts, texto)`, que coloca o horário e o
-   texto na fila sem escrever diretamente no terminal.
-4. Executa `_run()` na thread de escrita, aguardando uma mensagem e reunindo
-   as demais que já estiverem disponíveis em lotes de até 5.000 mensagens.
-5. Formata os horários e escreve cada lote com uma chamada a `write()` e
-   outra a `flush()`.
-6. Ao receber `stop()`, insere o sentinela `None` na fila e aguarda o término
-   da thread com `join()`.
-
-`InterfaceServidor` define as mensagens de início e de requisições novas,
-duplicadas ou fora de ordem. `InterfaceCliente` define as mensagens de
-servidor encontrado, respostas, timeouts, ACKs antigos e erros de entrada.
-Esses métodos montam o texto do evento e delegam sua exibição a `emit()`.
-
-Essa divisão evita que as threads responsáveis pela rede e pela leitura
-precisem aguardar cada operação de escrita no terminal. O agrupamento em
-lotes reduz a quantidade de chamadas de saída quando muitos eventos são
-produzidos, enquanto a base compartilhada mantém o mesmo formato de horário
-e o mesmo mecanismo de escrita nas duas interfaces.
-
-#### (B) Sincronização e acesso a dados
-
-A principal área de sincronização é a passagem de eventos das threads que
-os produzem para a thread de escrita. No cliente, por exemplo, a thread de
-leitura pode emitir erros enquanto a thread principal emite eventos da
-comunicação com o servidor. Ambas utilizam a mesma `queue.SimpleQueue`.
-
-Essa fila fornece operações seguras para uso entre threads, dispensando um
-lock manual para inserir e retirar mensagens. Somente a thread de escrita
-consome a fila e escreve na saída da interface, preservando a ordem em que
-os eventos foram enfileirados e evitando escritas simultâneas entre seus
-produtores.
-
-Os atributos usados para reutilizar o horário formatado também são
-acessados apenas pela thread de escrita. Já o encerramento usa um sentinela:
-as mensagens que aparecem antes de `None` na fila são escritas antes de a
-thread terminar, e `join()` faz o fluxo principal aguardar essa conclusão.
-Para esse mecanismo funcionar, os produtores devem concluir a emissão dos
-eventos antes do encerramento da interface.
-
-#### (C) Principais estruturas e funções implementadas
-
-- **`_Escritor`**: concentra a fila, a thread de escrita, a formatação dos
-  horários e o controle de início e encerramento da interface.
-- **`queue.SimpleQueue`**: transporta os pares `(timestamp, texto)` entre os
-  produtores de eventos e a thread que escreve no terminal.
-- **`start()` e `stop()`**: iniciam a thread e coordenam seu encerramento
-  por meio do sentinela `None` e de `join()`.
-- **`emit(ts, texto)`**: enfileira um evento para exibição posterior.
-- **`_run()`**: consome os eventos, reúne as mensagens disponíveis e escreve
-  os lotes na saída configurada.
-- **`_stamp(ts)`**: formata o horário e reutiliza o resultado enquanto o
-  segundo do timestamp não mudar.
-- **`InterfaceServidor.inicio()` e `requisicao()`**: apresentam os
-  contadores iniciais e os dados das requisições, incluindo as marcações
-  `DUP!!` e `OUT_OF_ORDER!!` quando necessário.
-- **`InterfaceCliente`**: fornece os métodos `servidor_encontrado()`,
-  `resposta()`, `timeout()`, `ack_antigo()` e `erro()` para apresentar os
-  eventos correspondentes do cliente.
-
-#### (D) Primitivas de comunicação utilizadas
-
-A comunicação interna da interface utiliza **`queue.SimpleQueue`**, uma
-fila sincronizada da biblioteca padrão do Python. Os produtores enviam os
-eventos com `put()`, e a thread de escrita recebe o primeiro evento do lote
-com `get()`, que aguarda quando a fila está vazia. Os demais eventos são
-retirados com `get_nowait()`, sem bloquear a formação do lote.
-
-A execução independente é fornecida por **`threading.Thread`**, e a espera
-pelo encerramento é feita com **`join()`**. A saída usa `write()` e `flush()`
-sobre `sys.stdout` ou sobre o objeto informado na criação da interface. O
-módulo não envia mensagens pela rede: recebe dos outros módulos os dados
-que serão apresentados ao usuário.
-
-## 7. Decisões de projeto
-
-### 7.1. Garantia de processamento exatamente uma vez
+### 6.1. Garantia de processamento exatamente uma vez
 
 Cada cliente possui um identificador sequencial de requisição. O
 servidor processa apenas a requisição cujo ID seja igual ao último ID
@@ -608,14 +762,17 @@ acumuladores e recebem um ACK com o último ID processado.
 Essa garantia vale durante a execução do servidor, enquanto seu estado
 permanece em memória.
 
-### 7.2. Comunicação stop-and-wait
+### 6.2. Comunicação stop-and-wait, protocolo Request-Reply (RR)
 
 O cliente envia uma requisição e aguarda o ACK correspondente antes de
 enviar a próxima. Se ocorrer um timeout, ele retransmite a mesma
 mensagem. ACKs antigos são ignorados para evitar que respostas atrasadas
 sejam confundidas com a confirmação atual.
 
-### 7.3. Soma de 64 bits sem sinal
+Além disso, o recebimento das mensagens enviadas pelo servidor 
+não precisa ser confirmado (o cliente não envia ACKs ao servidor).
+
+### 6.3. Soma de 64 bits sem sinal
 
 A soma é limitada a 64 bits por meio de uma máscara equivalente a:
 
@@ -626,16 +783,18 @@ A soma é limitada a 64 bits por meio de uma máscara equivalente a:
 Quando o resultado ultrapassa o limite de um inteiro sem sinal de 64
 bits, os bits excedentes são descartados.
 
-### 7.4. Identificação dos clientes
+### 6.4. Identificação dos clientes
 
-O servidor identifica cada cliente pelo par `(IP, porta de origem)`.
-Isso permite distinguir vários clientes executados na mesma máquina. A
-interface exibe apenas o endereço IP.
+O servidor identifica cada cliente pela tupla `(IP, porta de origem, UUID da sessão)`.
+Isso permite distinguir vários clientes executados na mesma máquina, e diferencia clientes
+cujo número de sessão (16 bytes) é diferente para garantir que, caso a conexão com um cliente seja
+perdida e em seguida reestabelecida, esta nova conexão não esteja atrelada à conexão anterior. 
+A interface exibe apenas o endereço IP.
 
 Uma nova mensagem de descoberta de um cliente já registrado não
-reinicializa seu estado.
+reinicializa seu estado registrado no servidor.
 
-### 7.5. Concorrência e interface
+### 6.5. Concorrência e interface
 
 O servidor utiliza um único loop de recepção de mensagens, mantendo uma
 ordem de processamento. Um `Lock` protege o estado compartilhado,
@@ -647,7 +806,7 @@ fila. As mensagens são agrupadas em lotes para reduzir operações de
 escrita e evitar que a exibição atrase desnecessariamente o
 processamento da rede.
 
-### 7.6. Formato das mensagens
+### 6.6. Formato das mensagens
 
 As mensagens são binárias, possuem tamanho fixo e utilizam `struct` com
 ordenação *big-endian*. Isso permite validar e decodificar os pacotes de
@@ -655,26 +814,14 @@ forma direta.
 
 Os tipos de mensagem são:
 
-  ------------------------------------------------------------------------
-  Mensagem                                      Tipo Conteúdo
-  --------------------- ---------------------------- ---------------------
-  `DESCOBERTA`                                     1 Solicitação de
-                                                     descoberta do
-                                                     servidor.
+| Mensagem | Tipo | Conteúdo |
+|---|---|---|
+| `DESCOBERTA` | 1 | Solicitação de descoberta do servidor. |
+| `DESCOBERTA_ACK` | 2 | Confirmação da descoberta. |
+| `REQUISICAO` | 3 | ID da requisição e valor a somar. |
+| `ACK` | 4 | Último ID processado, quantidade global de requisições e soma acumulada imediatamente após o processamento da requisição. |
 
-  `DESCOBERTA_ACK`                                 2 Confirmação da
-                                                     descoberta.
-
-  `REQUISICAO`                                     3 ID da requisição e
-                                                     valor a somar.
-
-  `ACK`                                            4 Último ID processado,
-                                                     quantidade global de
-                                                     requisições e soma
-                                                     acumulada do cliente.
-  ------------------------------------------------------------------------
-
-### 7.7. Formato do timeout
+### 6.7. Formato do timeout
 
 A especificação não define completamente a mensagem de timeout do
 cliente. Nesta implementação, a interface exibe `TIMEOUT!! resending`,
