@@ -626,8 +626,7 @@ remetente, necessário para identificar o cliente e responder a ele. As opções
 `SO_REUSEADDR` e `SO_RCVBUF` são configuradas com `setsockopt()`.
 
 Para o encerramento, o servidor usa o módulo `signal` e o tratamento da
-exceção `KeyboardInterrupt`. A comunicação com a thread da interface é feita
-pela fila descrita na seção 5.6.
+exceção `KeyboardInterrupt`.
 
 #### Problemas e cuidados tratados na implementação
 
