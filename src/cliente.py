@@ -13,11 +13,11 @@ import uuid
 from utils import configurar_stderr, log
 from descoberta import descobrir_servidor
 from interface import InterfaceCliente
-from processamento import ProcessamentoCliente
+from processamento import ProcessamentoCliente, TIMEOUT_PADRAO
 import protocolo as P
 
-# Define o tempo limite de espera em segundos (padrão: 10 ms).
-TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', '50')) / 1000.0
+# Define o tempo limite de espera em segundos (padrão: 50 ms).
+TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', str(TIMEOUT_PADRAO * 1000))) / 1000.0
 
 
 def interpretar_argumentos():
@@ -128,7 +128,11 @@ def main():
         # ---- Fase de processamento ----
 
         # Inicializa o envio de números e o tratamento das respostas.
-        proc = ProcessamentoCliente(sock, servidor, ui, sessao, TIMEOUT)
+        proc = ProcessamentoCliente(
+            sock, servidor, ui, sessao, TIMEOUT,
+            redescobrir=lambda: descobrir_servidor(sock, args.porta, sessao, args.destino),
+            max_timeouts=int(os.environ.get('SD_REDESCOBERTA_TENTATIVAS', '3')),
+        )
 
         # Cria uma fila limitada para armazenar os números digitados.
         fila = queue.Queue(maxsize=10000)

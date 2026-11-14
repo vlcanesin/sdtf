@@ -156,77 +156,99 @@ class ProcessamentoServidor:
             )
 
 
+TIMEOUT_PADRAO = 0.050
+
+
 class ProcessamentoCliente:
-    """Envia uma requisição por vez e aguarda seu ACK, repetindo em caso de timeout."""
+    """Stop-and-wait com prazo absoluto e redescoberta preservando o pedido."""
 
-    def __init__(self, sock, servidor, ui, sessao, timeout=0.010):
-        # Armazena o socket e o endereço do servidor.
-        self.sock = sock
-        self.servidor = servidor
+    def __init__(self, sock, servidor, ui, sessao, timeout=TIMEOUT_PADRAO,
+                 redescobrir=None, max_timeouts=3, relogio=time.monotonic,
+                 aviso_novo_frontend=None):
+        import math
+        if (not math.isfinite(timeout) or timeout <= 0
+                or type(max_timeouts) is not int or max_timeouts < 1):
+            raise ValueError('Timeout e limite de tentativas devem ser positivos')
+        self.sock, self.servidor, self.ui, self.sessao = sock, servidor, ui, sessao
         self.ip = servidor[0]
-        self.sessao = sessao
-
-        # Armazena a interface e prepara o envio de mensagens.
-        self.ui = ui
         self.send = P.make_sender(sock)
-
-        # Define o primeiro ID de requisição e configura o timeout do socket.
         self.proximo_id = 1
+        self.timeout = timeout
+        self.redescobrir = redescobrir
+        self.max_timeouts = max_timeouts
+        self.relogio = relogio
+        # O codec do cluster fornece o reconhecimento de NOVO_FE, sem reservar
+        # aqui um tipo de pacote que pertence ao módulo de protocolo da equipe.
+        self.aviso_novo_frontend = aviso_novo_frontend or (lambda data, addr: False)
+        self._novo_frontend = threading.Event()
         sock.settimeout(timeout)
 
+    def avisar_novo_frontend(self):
+        """Pede redescoberta; o endereço anunciado não confirma uma operação."""
+        self._novo_frontend.set()
+
+    def _descobrir(self):
+        self._novo_frontend.clear()
+        if self.redescobrir is not None:
+            log('Redescobrindo frontend; sessão e requisição serão preservadas')
+            anterior = self.servidor
+            self.servidor = self.redescobrir()
+            self.ip = self.servidor[0]
+            if anterior != self.servidor:
+                self.ui.novo_frontend(anterior, self.servidor)
+        self.sock.settimeout(self.timeout)
+
+    def _enviar(self, pacote):
+        try:
+            self.send(pacote, self.servidor)
+            log(f'Pacote enviado ao frontend {self.servidor}', prefix='TRACE')
+        except (ConnectionResetError, ConnectionRefusedError):
+            # ICMP de porta fechada não deve encerrar o cliente durante failover.
+            pass
+
     def enviar(self, valor):
-        """Envia um número e aguarda o ACK correspondente antes de continuar."""
-
-        # Define o ID e monta o pacote da requisição.
         id_req = self.proximo_id
-        pkt = P.pack_requisicao(self.sessao, id_req, valor)
-
-        # Guarda a função usada para receber respostas do servidor.
-        recv = self.sock.recvfrom
-
-        # Envia a requisição inicial.
-        self.send(pkt, self.servidor)
-        log(f"Pacote {pkt} enviado ao servidor", prefix="TRACE")
-
-        # Aguarda uma resposta válida ou reenvia a requisição após timeout.
+        pacote = P.pack_requisicao(self.sessao, id_req, valor)
+        if self._novo_frontend.is_set():
+            self._descobrir()
+        self._enviar(pacote)
+        prazo = self.relogio() + self.timeout
+        timeouts = 0
         while True:
+            if self._novo_frontend.is_set():
+                self._descobrir()
+                self._enviar(pacote)
+                prazo = self.relogio() + self.timeout
+                timeouts = 0
+            restante = prazo - self.relogio()
             try:
-                # Aguarda a resposta do servidor.
-                data, addr = recv(64)
-
-            except socket.timeout:
-                # Registra o timeout e reenvia a mesma requisição.
+                if restante <= 0:
+                    raise socket.timeout()
+                self.sock.settimeout(restante)
+                data, addr = self.sock.recvfrom(65535)
+            except (socket.timeout, ConnectionResetError, ConnectionRefusedError):
                 self.ui.timeout(self.ip, id_req, valor)
-                self.send(pkt, self.servidor)
-                log(f"Timeout, reenvio do pacote")
+                timeouts += 1
+                if timeouts >= self.max_timeouts and self.redescobrir is not None:
+                    self._descobrir()
+                    timeouts = 0
+                self._enviar(pacote)
+                prazo = self.relogio() + self.timeout
                 continue
-
-            # Decodifica a mensagem recebida.
+            if self.aviso_novo_frontend(data, addr):
+                self.avisar_novo_frontend()
+                continue
             msg = P.unpack(data)
-
-            # Ignora mensagens inválidas, não ACKs ou respostas de outro endereço.
             if msg is None or msg[0] != P.MSG_ACK or addr != self.servidor:
-                log(f"Mensagem inválida: {msg}", prefix="WARNG")
+                log('Resposta inválida ou de outro endereço ignorada', prefix='WARNG')
                 continue
-
-            # Extrai os dados da confirmação recebida.
             _, sessao_ack, id_ack, num_reqs, total_sum = msg
-
-            # Um ACK de outra execução não confirma requisições desta sessão.
             if sessao_ack != self.sessao:
-                log(f"ACK de outra sessão ({sessao_ack}) ignorado", prefix="WARNG")
+                log('ACK de outra sessão ignorado', prefix='WARNG')
                 continue
-
-            # Finaliza o envio quando recebe o ACK da requisição atual.
             if id_ack == id_req:
-                self.ui.resposta(
-                    self.ip, id_req, valor, num_reqs, total_sum
-                )
-
-                # Avança para o próximo ID e encerra o método.
-                self.proximo_id = id_req + 1
+                self.ui.resposta(self.ip, id_req, valor, num_reqs, total_sum)
+                self.proximo_id += 1
+                self.sock.settimeout(self.timeout)
                 return
-
-            # Ignora ACKs antigos e registra o evento na interface.
-            log(f"id_ack ({id_ack}) != id_req ({id_req})", prefix="WARNG")
             self.ui.ack_antigo(self.ip, id_ack, id_req)
