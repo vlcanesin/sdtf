@@ -1,5 +1,9 @@
 # Serviço Distribuído de Soma sobre UDP
 
+Para a contribuição de frontend da Parte 2, consulte a
+[implementação e os contratos](../docs/FRONTEND.md). O servidor executável
+descrito neste documento continua sendo o da Parte 1 até a integração do cluster.
+
 **INF01085 -- Trabalho Prático, Parte 1**
 
 Implementação de um serviço distribuído de soma utilizando Python 3 e
@@ -184,7 +188,8 @@ do cliente e dos testes.
 
 | Variável | Função | Padrão |
 |---|---|---|
-| `SD_TIMEOUT_MS` | Define o tempo de espera do cliente por uma resposta, em milissegundos. Após o timeout, a requisição é reenviada. | `10` |          
+| `SD_TIMEOUT_MS` | Define o tempo de espera do cliente por uma resposta, em milissegundos. Após o timeout, a requisição é reenviada. | `50` |
+| `SD_REDESCOBERTA_TENTATIVAS` | Define quantos timeouts consecutivos provocam nova descoberta, preservando sessão e pedido pendente. | `3` |
 | `SD_LOSS` | Define a fração de pacotes descartados artificialmente durante o envio, para testar a tolerância a perdas. | `0` |
 
 **Configurar um timeout de 50 milissegundos** (exemplo para
@@ -366,7 +371,7 @@ ciclo stop-and-wait:
    atrasada de uma requisição anterior), registra o evento e continua
    esperando.
 
-O timeout padrão é de 10 ms e pode ser alterado por `SD_TIMEOUT_MS`.
+O timeout padrão é de 50 ms e pode ser alterado por `SD_TIMEOUT_MS`.
 Aguardar o ACK antes de enviar o próximo número mantém no máximo uma
 requisição pendente por cliente, o que simplifica a verificação da ordem no
 servidor, que só precisa guardar o último ID processado de cada sessão.
