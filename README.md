@@ -1,8 +1,6 @@
 # Comunicação Confiável Inter-processos
 
 O frontend da Parte 2 está em desenvolvimento como componente separado.
-Consulte os [contratos, testes e funcionamento](docs/FRONTEND.md) e o
-[roteiro de integração com o grupo](docs/INTEGRACAO_FRONTEND.md).
 O comando de servidor descrito abaixo ainda executa a Parte 1; multicast,
 replicação e eleição reais ainda precisam ser integrados ao frontend.
 

@@ -1,8 +1,7 @@
 # Serviço Distribuído de Soma sobre UDP
 
-Para a contribuição de frontend da Parte 2, consulte a
-[implementação e os contratos](../docs/FRONTEND.md). O servidor executável
-descrito neste documento continua sendo o da Parte 1 até a integração do cluster.
+O servidor executável descrito neste documento continua sendo o da Parte 1
+até a integração do cluster da Parte 2.
 
 **INF01085 -- Trabalho Prático, Parte 1**
 
