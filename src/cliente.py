@@ -10,11 +10,11 @@ import sys
 import threading
 import uuid
 
-from utils import configurar_stderr, log
-from descoberta import descobrir_servidor
-from interface import InterfaceCliente
-from processamento import ProcessamentoCliente
-import protocolo as P
+from src.utils import configurar_stderr, log
+from src.descoberta import descobrir_servidor
+from src.interface import InterfaceCliente
+from src.processamento import ProcessamentoCliente
+import src.protocolo as P
 
 # Define o tempo limite de espera em segundos (padrão: 10 ms).
 TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', '50')) / 1000.0

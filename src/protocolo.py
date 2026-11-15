@@ -19,14 +19,49 @@ import os
 import random
 import struct
 from uuid import UUID
+from enum import IntEnum, global_enum
 
-from utils import log
+from src.utils import log
 
 # Identificadores dos tipos de mensagem do protocolo.
-MSG_DESCOBERTA = 1
-MSG_DESCOBERTA_ACK = 2
-MSG_REQUISICAO = 3
-MSG_ACK = 4
+Mensagem = global_enum(
+    IntEnum("Mensagem", [
+        "MSG_DESCOBERTA",
+        "MSG_DESCOBERTA_ACK",
+        "MSG_REQUISICAO",
+        "MSG_ACK",
+
+        "MSG_HB_RM",
+        "MSG_HB_RM_ACK",
+        "MSG_HB_FE",
+        "MSG_HB_FE_ACK",
+
+        "MSG_DESCOBERTA_ANEL",
+        "MSG_DESCOBERTA_ANEL_ACK",
+
+        "MSG_ANEL",
+        "MSG_ANEL_ACK",
+    ], start=1)
+)
+
+# Traduz o enum em constantes para o linter não reclamar:
+(
+    MSG_DESCOBERTA,
+    MSG_DESCOBERTA_ACK,
+    MSG_REQUISICAO,
+    MSG_ACK,
+
+    MSG_HB_RM,
+    MSG_HB_RM_ACK,
+    MSG_HB_FE,
+    MSG_HB_FE_ACK,
+
+    MSG_DESCOBERTA_ANEL,
+    MSG_DESCOBERTA_ANEL_ACK,
+
+    MSG_ANEL,
+    MSG_ANEL_ACK,
+) = Mensagem
 
 # Máscara para limitar valores ao intervalo de um inteiro sem sinal de 64 bits.
 MASK64 = (1 << 64) - 1
@@ -36,6 +71,8 @@ MASK64 = (1 << 64) - 1
 _DESCOBERTA = struct.Struct('!B16s')
 _REQ = struct.Struct('!B16sQQ')
 _ACK = struct.Struct('!B16sQQQ')
+_HB = struct.Struct('!B')
+_HB_ACK = struct.Struct('!BB')
 
 
 def pack_descoberta(sessao):
@@ -62,6 +99,22 @@ def pack_ack(sessao, id_req, num_reqs, total_sum):
 
     # Empacota o tipo, o último ID processado, a quantidade e a soma total.
     return _ACK.pack(MSG_ACK, sessao.bytes, id_req, num_reqs, total_sum)
+
+
+def pack_hb_rm():
+    return _HB.pack(MSG_HB_RM)
+
+
+def pack_hb_rm_ack(estado):
+    return _HB_ACK.pack(MSG_HB_RM_ACK, estado)
+
+
+def pack_hb_fe():
+    return _HB.pack(MSG_HB_FE)
+
+
+def pack_hb_fe_ack(estado):
+    return _HB_ACK.pack(MSG_HB_FE_ACK, estado)
 
 
 def _unpack_com_sessao(formato, data):
@@ -96,6 +149,10 @@ def unpack(data):
     if t in (MSG_DESCOBERTA, MSG_DESCOBERTA_ACK) and len(data) == _DESCOBERTA.size:
         log("MSG_DESCOBERTA" if t == MSG_DESCOBERTA else "MSG_DESCOBERTA_ACK")
         return _unpack_com_sessao(_DESCOBERTA, data)
+
+    if t in (MSG_HB_RM, MSG_HB_RM_ACK, MSG_HB_FE, MSG_HB_FE_ACK):
+        log("Unpack heartbeat")
+        return None
 
     # Rejeita mensagens com tipo desconhecido ou tamanho incorreto.
     log("Mensagem inválida")

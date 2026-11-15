@@ -8,8 +8,8 @@ descoberta.py - Subserviço de Descoberta.
 
 import socket
 
-import protocolo as P
-from utils import log
+import src.protocolo as P
+from src.utils import log
 
 
 class DescobertaServidor:
