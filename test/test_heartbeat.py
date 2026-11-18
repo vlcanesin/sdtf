@@ -7,7 +7,8 @@ import threading
 import sys
 
 import src.protocolo as P
-from src.eleicao import FSMEleicao, Heartbeat
+from src.eleicao.heartbeat import Heartbeat
+from src.eleicao.fsm import FSMEleicao
 from src.utils import configurar_stderr, log
 
 
