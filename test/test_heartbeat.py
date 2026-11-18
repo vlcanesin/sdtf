@@ -18,13 +18,6 @@ def interpretar_argumentos():
         description='Servidor do serviço distribuído de soma.'
     )
 
-    # Porta unicast
-    parser.add_argument(
-        'porta_unicast',
-        type=int,
-        help='porta de comunicação unicast'
-    )
-
     # Porta multicast
     parser.add_argument(
         'porta_multicast',
@@ -60,20 +53,14 @@ def main():
 
     meu_ip = args.ip
 
-    # --- unicast: sem SO_REUSEADDR, ligado ao IP da interface ---
-    sock_uc = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock_uc.bind((meu_ip, args.porta_unicast))
-    sock_uc.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(meu_ip))
-    log(f"Socket UDP vinculado a {sock_uc.getsockname()}")
-
     # --- multicast: compartilha a porta do grupo ---
     sock_mc = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock_mc.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    if hasattr(socket, "SO_REUSEPORT"):          # macOS/BSD
-        sock_mc.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-    sock_mc.bind((MULTICAST_IP, args.porta_multicast))   # Linux; pode ser '' também
+    sock_mc.bind(('', args.porta_multicast))   
+    
     mreq = struct.pack("4s4s", socket.inet_aton(MULTICAST_IP), socket.inet_aton(meu_ip))
     sock_mc.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+    sock_mc.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(meu_ip))
     log(f"Socket UDP multicast vinculado a {sock_mc.getsockname()}")
 
     # Converte o sinal SIGTERM em uma interrupção para encerrar o servidor.
@@ -83,17 +70,16 @@ def main():
     )
 
     fsm = FSMEleicao()
-    fsm.estado = args.estado
+    fsm.estado = FSMEleicao.Estado(args.estado)
 
     # Teste local
-    hb = Heartbeat(fsm, sock_mc, sock_uc, grupo=(MULTICAST_IP, args.porta_multicast))
+    hb = Heartbeat(fsm, sock_mc, grupo=(MULTICAST_IP, args.porta_multicast))
     threading.Thread(target = hb.run, daemon = True).start()
 
     try:
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
-        sock_uc.close()
         sock_mc.close()
         hb.parar()
 
