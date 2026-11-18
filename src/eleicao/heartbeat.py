@@ -35,7 +35,6 @@ class Heartbeat:
 
         self.send = P.make_sender(sock)
 
-        sock.setblocking(False)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16 * 1024 * 1024)
         except OSError as exc:
@@ -44,21 +43,14 @@ class Heartbeat:
         self.ultimo_vivo = 0.0
         self.rodando = False
 
+    # ------------------------------------------------------------------
     def parar(self):
         self.rodando = False
-
+    
     # ------------------------------------------------------------------
     def _envia_hb(self):
         self.send(P.pack_hb_fe() + self.token, self.grupo)
         log("hb_fe enviado")
-
-    def _esvazia(self):
-        """Descarta mensagens acumuladas (velhas)."""
-        while True:
-            try:
-                self.sock.recvfrom(self.TAM_RECV)
-            except BlockingIOError:
-                break
 
     # ------------------------------------------------------------------
     def _trata(self, estado, data, addr, agora):
@@ -95,9 +87,7 @@ class Heartbeat:
                 estado_ant = estado
                 prox_envio = agora
                 self.ultimo_vivo = agora
-                self._esvazia()
 
-            # Em eleição: este laço não faz nada
             if estado not in (FSMEleicao.Estado.RM, FSMEleicao.Estado.FE):
                 time.sleep(self.intervalo / 5)
                 continue
@@ -113,20 +103,19 @@ class Heartbeat:
                 self.fsm.transicao(hb_sem_resposta=True)
                 continue
 
-            # --- espera no socket até o próximo evento ---
+            # --- espera até o próximo evento (incluindo a leitura da mensagem) ---
             if estado == FSMEleicao.Estado.FE:
                 proximo = prox_envio
-            else:
+
+            elif estado == FSMEleicao.Estado.RM:
                 proximo = self.ultimo_vivo + self.limite
-            timeout = max(0.001, proximo - agora)
+                timeout = max(0.001, proximo - agora)
+                self.sock.settimeout(timeout)
 
-            prontos, _, _ = select.select([self.sock], [], [], timeout)
-
-            for sock in prontos:
-                while True:                          # esvazia a fila
+                while True:
                     try:
-                        data, addr = sock.recvfrom(self.TAM_RECV)
-                    except BlockingIOError:
+                        data, addr = self.sock.recvfrom(self.TAM_RECV)
+                    except socket.timeout:
                         break
                     # Estado lido a cada mensagem
                     self._trata(self.fsm.estado, data, addr, time.monotonic())
