@@ -31,10 +31,7 @@ Mensagem = global_enum(
         "MSG_REQUISICAO",
         "MSG_ACK",
 
-        "MSG_HB_RM",
-        "MSG_HB_RM_ACK",
         "MSG_HB_FE",
-        "MSG_HB_FE_ACK",
 
         "MSG_DESCOBERTA_ANEL",
         "MSG_DESCOBERTA_ANEL_ACK",
@@ -51,10 +48,7 @@ Mensagem = global_enum(
     MSG_REQUISICAO,
     MSG_ACK,
 
-    MSG_HB_RM,
-    MSG_HB_RM_ACK,
     MSG_HB_FE,
-    MSG_HB_FE_ACK,
 
     MSG_DESCOBERTA_ANEL,
     MSG_DESCOBERTA_ANEL_ACK,
@@ -101,20 +95,8 @@ def pack_ack(sessao, id_req, num_reqs, total_sum):
     return _ACK.pack(MSG_ACK, sessao.bytes, id_req, num_reqs, total_sum)
 
 
-def pack_hb_rm():
-    return _HB.pack(MSG_HB_RM)
-
-
-def pack_hb_rm_ack(estado):
-    return _HB_ACK.pack(MSG_HB_RM_ACK, estado)
-
-
 def pack_hb_fe():
     return _HB.pack(MSG_HB_FE)
-
-
-def pack_hb_fe_ack(estado):
-    return _HB_ACK.pack(MSG_HB_FE_ACK, estado)
 
 
 def _unpack_com_sessao(formato, data):
@@ -150,7 +132,7 @@ def unpack(data):
         log("MSG_DESCOBERTA" if t == MSG_DESCOBERTA else "MSG_DESCOBERTA_ACK")
         return _unpack_com_sessao(_DESCOBERTA, data)
 
-    if t in (MSG_HB_RM, MSG_HB_RM_ACK, MSG_HB_FE, MSG_HB_FE_ACK):
+    if t == MSG_HB_FE:
         log("Unpack heartbeat")
         return None
 
