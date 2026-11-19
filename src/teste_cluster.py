@@ -13,9 +13,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--udp', action='store_true', help='inclui testes UDP locais')
     args = parser.parse_args()
-    testes = Path(__file__).resolve().parents[1] / 'test'
+    raiz = Path(__file__).resolve().parents[1]
+    testes = raiz / 'test'
+    sys.path.insert(0, str(raiz))
     sys.path.insert(0, str(testes))
-    nomes = ['test_frontend', 'test_frontend_membros', 'test_config',
+    nomes = ['test_frontend', 'test_frontend_membros', 'test_estado_servidores', 'test_config',
              'test_frontend_cluster', 'test_cliente_failover', 'test_sessoes']
     if args.udp:
         nomes += ['test_frontend_udp', 'test_sessoes_udp']

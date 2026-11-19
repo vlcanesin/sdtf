@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import Mock
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado
 from simulador_cluster import ReplicaSimulada
 from test_frontend import Transporte
 
@@ -80,8 +80,11 @@ class TestClusterSimulado(unittest.TestCase):
         self.enviar(1)
         self.t.acks.get(timeout=2)
         self.assertEqual(self.rs[2].seq, 0)
-        self.rs[2].recuperar(self.rs[0].snapshot())
+        self.fe.preparar_replica(3)
+        _, visao, estado = self.t.recuperacoes.get(timeout=1)
+        self.rs[2].recuperar(estado)
         self.rs[2].ativa = True
+        self.fe.confirmar_sincronizacao(3, visao.epoca, visao.visao, estado.seq)
         self.enviar(2)
         self.t.acks.get(timeout=2)
         self.assertEqual([r.soma for r in self.rs], [20, 20, 20])
@@ -115,8 +118,9 @@ class TestClusterSimulado(unittest.TestCase):
         self.fe.ativar(VisaoCluster(2, 1, 1, {2, 3}), estado)
         self.rs[1].ativa = False
         self.enviar(2)
-        with self.assertRaises(queue.Empty):
-            self.t.acks.get(timeout=0.08)
+        self.assertEqual(self.t.acks.get(timeout=2)[2].total_sum, 20)
+        self.assertEqual(self.fe._visao.replicas, {3})
+        self.assertEqual(self.fe._visao.frontend, 1)
         self.fe.suspender()
         self.fe.ativar(VisaoCluster(3, 1, 2, {3}), self.rs[2].snapshot())
         self.assertEqual(self.enviar(2), 'concluida')
