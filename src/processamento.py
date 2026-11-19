@@ -12,96 +12,10 @@ import time
 
 import protocolo as P
 from utils import log
+from estado import EstadoServidor, EntradaCliente
 
 # Define os status possíveis para o processamento de uma requisição.
 STATUS_ERRO, STATUS_NOVA, STATUS_DUP, STATUS_FORA_ORDEM = -1, 0, 1, 2
-
-
-class EntradaCliente:
-    """Armazena o estado da última requisição processada de um cliente."""
-
-    # Define os atributos armazenados em cada entrada.
-    __slots__ = ('last_req', 'last_num_reqs', 'last_total_sum', 'last_value')
-
-    def __init__(self):
-        # Inicializa os dados do cliente sem requisições processadas.
-        self.last_req = 0
-        self.last_num_reqs = 0
-        self.last_total_sum = 0
-        self.last_value = 0
-
-
-class EstadoServidor:
-    """
-    Gerencia os dados dos clientes e os totais acumulados pelo servidor.
-    Utiliza um lock para manter os dados consistentes entre threads.
-    """
-
-    def __init__(self):
-        # Impede acessos simultâneos às estruturas compartilhadas.
-        self.lock = threading.Lock()
-
-        # Armazena o estado de cada cliente por IP, porta de origem e sessão.
-        self.clientes = {}
-
-        # Inicializa a quantidade total de requisições processadas.
-        self.num_reqs = 0
-
-        # Inicializa a soma total dos valores recebidos.
-        self.total_sum = 0
-
-    def registrar(self, addr, sessao):
-        """Registra uma sessão sem reiniciar seu estado se ela já existir."""
-
-        chave = (addr[0], addr[1], sessao)
-        with self.lock:
-            # Cria uma entrada somente para clientes ainda não registrados.
-            if chave not in self.clientes:
-                self.clientes[chave] = EntradaCliente()
-                log(f"Cliente {chave} adicionado à tabela de clientes do servidor", prefix="TRACE")
-
-    def processar(self, addr, sessao, id_req, valor):
-        """Valida a ordem da requisição e atualiza os totais quando necessário."""
-
-        # Protege a consulta e a atualização do estado compartilhado.
-        with self.lock:
-            # Recupera os dados do cliente.
-            e = self.clientes.get((addr[0], addr[1], sessao))
-
-            # Rejeita clientes que ainda não foram registrados.
-            if e is None:
-                log(f"Cliente {addr}, sessão {sessao} não registrada", prefix="WARNG")
-                return STATUS_ERRO, None, 0
-
-            # Calcula o próximo ID esperado para esse cliente.
-            esperado = e.last_req + 1
-
-            # Processa somente a próxima requisição esperada.
-            if id_req == esperado:
-                # Atualiza a quantidade global de requisições.
-                self.num_reqs += 1
-
-                # Atualiza a soma global, limitando o resultado a 64 bits.
-                self.total_sum = (self.total_sum + valor) & P.MASK64
-
-                # Atualiza o estado da última requisição do cliente.
-                e.last_req = id_req
-                e.last_value = valor
-                e.last_num_reqs = self.num_reqs
-                e.last_total_sum = self.total_sum
-
-                # Informa que uma nova requisição foi processada.
-                log(f"Id da requisição ({id_req}) igual ao id esperado (e.last_req+1={esperado}")
-                return STATUS_NOVA, e, esperado
-
-            # Identifica requisições já processadas, sem somar novamente.
-            if id_req < esperado:
-                log(f"Id da requisição ({id_req}) menor que o id esperado (e.last_req+1={esperado}")
-                return STATUS_DUP, e, esperado
-
-            # Identifica requisições recebidas fora da ordem esperada.
-            log(f"Id da requisição ({id_req}) MAIOR que o id esperado (e.last_req+1={esperado}", prefix="WARNG")
-            return STATUS_FORA_ORDEM, e, esperado
 
 
 class ProcessamentoServidor:
