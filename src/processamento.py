@@ -11,7 +11,7 @@ import threading
 import time
 
 import src.protocolo as P
-from src.utils import log
+from src.utils import log, calcula_id_servidor
 
 # Define os status possíveis para o processamento de uma requisição.
 STATUS_ERRO, STATUS_NOVA, STATUS_DUP, STATUS_FORA_ORDEM = -1, 0, 1, 2
@@ -44,6 +44,9 @@ class EstadoServidor:
         # Armazena o estado de cada cliente por IP, porta de origem e sessão.
         self.clientes = {}
 
+        # Armazena os servidores que já estiveram ativos em algum momento
+        self.servidores = []
+
         # Inicializa a quantidade total de requisições processadas.
         self.num_reqs = 0
 
@@ -59,6 +62,18 @@ class EstadoServidor:
             if chave not in self.clientes:
                 self.clientes[chave] = EntradaCliente()
                 log(f"Cliente {chave} adicionado à tabela de clientes do servidor", prefix="TRACE")
+
+    def set_servidores(self, servidores):
+        """Função chamada pelos replica managers ao receberem o ACK do frontend"""
+        self.servidores = servidores
+
+    def registrar_servidor(self, addr):
+        """Registra um servidor na tabela. Executada unicamente pelo frontend ativo"""
+
+        with self.lock:
+            id_servidor = calcula_id_servidor(addr[0])
+            if id_servidor not in self.servidores:
+                self.servidores.append(id_servidor)
 
     def processar(self, addr, sessao, id_req, valor):
         """Valida a ordem da requisição e atualiza os totais quando necessário."""

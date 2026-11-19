@@ -31,10 +31,9 @@ Mensagem = global_enum(
         "MSG_REQUISICAO",
         "MSG_ACK",
 
+        "MSG_DESCOBERTA_FE",
+        "MSG_DESCOBERTA_FE_ACK",  # Também é utilizado para propagara a tabela de servidores
         "MSG_HB_FE",
-
-        "MSG_DESCOBERTA_ANEL",
-        "MSG_DESCOBERTA_ANEL_ACK",
 
         "MSG_ANEL",
         "MSG_ANEL_ACK",
@@ -48,10 +47,9 @@ Mensagem = global_enum(
     MSG_REQUISICAO,
     MSG_ACK,
 
+    MSG_DESCOBERTA_FE,
+    MSG_DESCOBERTA_FE_ACK,
     MSG_HB_FE,
-
-    MSG_DESCOBERTA_ANEL,
-    MSG_DESCOBERTA_ANEL_ACK,
 
     MSG_ANEL,
     MSG_ANEL_ACK,
@@ -67,6 +65,7 @@ _REQ = struct.Struct('!B16sQQ')
 _ACK = struct.Struct('!B16sQQQ')
 _HB = struct.Struct('!B')
 _HB_ACK = struct.Struct('!BB')
+_DESCOBERTA_FE = struct.Struct('!B')
 
 
 def pack_descoberta(sessao):
@@ -97,6 +96,14 @@ def pack_ack(sessao, id_req, num_reqs, total_sum):
 
 def pack_hb_fe():
     return _HB.pack(MSG_HB_FE)
+
+
+def pack_descoberta_fe():
+    return _DESCOBERTA_FE.pack(MSG_DESCOBERTA_FE)
+
+
+def pack_descoberta_fe_ack(servidores):
+    return struct.pack(f"!B{len(servidores)}I", MSG_DESCOBERTA_FE_ACK, *servidores)
 
 
 def _unpack_com_sessao(formato, data):
@@ -134,7 +141,18 @@ def unpack(data):
 
     if t == MSG_HB_FE:
         log("Unpack heartbeat")
-        return None
+        return _HB.unpack(data)
+
+    if t == MSG_DESCOBERTA_FE:
+        log("Unpack descoberta FE")
+        return _DESCOBERTA_FE.unpack(data)
+
+    if t == MSG_DESCOBERTA_FE_ACK:
+        log("Unpack descoberta FE ACK")
+        (rx_type,) = struct.unpack_from("!B", data, 0)
+        count = (len(data) - 1) // 4
+        rx_items = list(struct.unpack_from(f"!{count}I", data, 1))
+        return (rx_type, rx_items)
 
     # Rejeita mensagens com tipo desconhecido ou tamanho incorreto.
     log("Mensagem inválida")
