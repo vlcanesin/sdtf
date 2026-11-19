@@ -184,6 +184,11 @@ class Frontend:
         with self._cond:
             return self.dados.snapshot()
 
+    def visao_atual(self):
+        """Visão corrente, ou None se o FE estiver suspenso."""
+        with self._cond:
+            return self._visao if self._ativo else None
+
     def receber_descoberta(self, cliente, sessao):
         if not _endereco(cliente) or not isinstance(sessao, UUID):
             return False

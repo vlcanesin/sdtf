@@ -1,6 +1,7 @@
 import inspect
 import sys
 import os
+import ipaddress
 
 
 def log(message, prefix="DEBUG"):
@@ -27,3 +28,6 @@ def configurar_stderr(show_logs):
     sys.stderr.flush()
     sys.stderr = open(os.devnull, 'w')
 
+
+def calcula_id_servidor(ipv4_addr):
+    return int(ipaddress.IPv4Address(ipv4_addr))

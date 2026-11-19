@@ -2,8 +2,21 @@
 
 O nó continua sendo dono dos sockets. Multicast e recuperação são callbacks
 fornecidos pelos módulos do cluster; este adaptador não cria outro protocolo.
+
+Exemplo de instância TransporteFrontendUDP:
+
+    transporte = TransporteFrontendUDP(
+        sock_clientes,
+        enviar_operacao,
+        enviar_estado_unicast(sock_cluster, endereco_ipv4(porta_cluster)),
+        propagar_por_multicast(sock_cluster, ('224.0.0.1', porta_cluster))
+    )
+    descoberta_fe = DescobertaFrontend(frontend, sock_cluster)
+
 """
-import protocolo as P
+import ipaddress
+
+import src.protocolo as P
 
 
 class TransporteFrontendUDP:
@@ -30,6 +43,36 @@ class TransporteFrontendUDP:
         return self._enviar(P.pack_descoberta_ack(sessao), cliente)
 
 
+def endereco_ipv4(porta):
+    """Cria endereco_de(id_replica) -> (ip, porta), supondo que o ID da réplica
+    seja o IPv4 como inteiro de 32 bits. Ajuste se calcula_id_servidor for outro."""
+    def endereco_de(replica):
+        return (str(ipaddress.IPv4Address(replica)), porta)
+    return endereco_de
+
+
+def propagar_por_multicast(sock, destino):
+    """Callback de propagar_topologia: envia só a visão ao grupo multicast.
+
+    Levanta OSError em falha; o Frontend mantém _topologia_pendente e
+    tenta de novo em verificar_timeouts().
+    """
+    def propagar(visao):
+        sock.sendto(P.pack_descoberta_fe_ack(visao), destino)
+    return propagar
+
+
+def enviar_estado_unicast(sock, endereco_de):
+    """Callback de enviar_estado: um datagrama UDP com a tabela completa.
+
+    Levanta OSError se o estado não couber ou o envio falhar; o Frontend
+    registra 'erro_envio' e preparar_replica devolve False.
+    """
+    def enviar(replica, visao, estado):
+        sock.sendto(P.pack_estado(visao, estado), endereco_de(replica))
+    return enviar
+
+
 def encaminhar_cliente(frontend, dados, origem):
     """Chamado pelo único receptor do canal externo, inclusive após promoção."""
     mensagem = P.unpack(dados)
@@ -39,4 +82,12 @@ def encaminhar_cliente(frontend, dados, origem):
         return frontend.receber_descoberta(origem, mensagem[1])
     if mensagem[0] == P.MSG_REQUISICAO:
         return frontend.receber_requisicao(origem, *mensagem[1:])
+    return 'inesperada'
+
+
+def encaminhar_cluster(descoberta_fe, dados, origem):
+    """Receptor do canal do cluster no FE: atende DESCOBERTA_FE dos RMs."""
+    mensagem = P.unpack(dados)
+    if mensagem is not None and mensagem[0] == P.MSG_DESCOBERTA_FE:
+        return descoberta_fe.tratar(origem)
     return 'inesperada'
