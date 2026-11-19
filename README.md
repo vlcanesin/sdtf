@@ -47,12 +47,13 @@ As informações de ambas as tabelas constam na classe `src.processamento.Estado
 
 ## Interface
 
-Ambos os programas são iniciados pela linha de comando, recebendo a porta UDP como parâmetro.
+Ambos os programas são iniciados na raiz do repositório como módulos Python,
+recebendo a porta UDP como parâmetro.
 
 ### Servidor
 
 ```
-$ python3 servidor.py <porta>
+$ python3 -m src.servidor <porta>
 ```
 
 Ao iniciar, exibe data/hora, número de requisições e soma agregada (zerados):
@@ -76,7 +77,7 @@ Em caso de requisição duplicada, **reexibe a última mensagem do cliente** com
 ### Cliente
 
 ```
-$ python3 cliente.py <porta>
+$ python3 -m src.cliente <porta>
 ```
 
 Ao concluir a descoberta, exibe data/hora e o endereço do servidor:

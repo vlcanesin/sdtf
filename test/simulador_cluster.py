@@ -1,5 +1,5 @@
 """Somente testes: modelo de réplica; não é a implementação de Vitor."""
-from frontend import EstadoRecuperado, ResultadoCliente, RespostaReplica, MASK64
+from src.frontend import EstadoRecuperado, ResultadoCliente, RespostaReplica, MASK64
 
 
 class ReplicaSimulada:

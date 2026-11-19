@@ -1,5 +1,5 @@
 # Servidor do serviço distribuído de soma.
-# Uso: python3 servidor.py <porta> [--show_logs]
+# Uso na raiz: python3 -m src.servidor <porta> [--show_logs]
 
 import argparse
 import signal

@@ -210,6 +210,7 @@ def unpack(data):
         log("Unpack estado")
         return _unpack_estado(data)
 
+    # Rejeita mensagens com tipo desconhecido ou tamanho incorreto.
     log("Mensagem inválida")
     return None
 

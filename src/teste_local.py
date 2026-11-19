@@ -3,11 +3,12 @@
 Teste automático local: sobe 1 servidor e N clientes, envia números aleatórios
 e compara a soma do servidor com a soma esperada.
 
-Uso: python teste_local.py [clientes=4] [req_por_cliente=500] [perda=0.0]
-Ex.: python teste_local.py 4 500 0.2
+Uso na raiz: python -m src.teste_local [clientes=4] [req_por_cliente=500] [perda=0.0]
+Ex.: python -m src.teste_local 4 500 0.2
 """
 
 import os
+from pathlib import Path
 import random
 import re
 import subprocess
@@ -25,6 +26,7 @@ if n_cli < 1 or n_req < 1:
 porta = str(random.randint(20000, 40000))
 env = dict(os.environ, SD_LOSS=perda)
 py = sys.executable
+raiz = Path(__file__).resolve().parents[1]
 total_esperado = n_cli * n_req
 
 # Grava a saída do servidor em arquivo, não em PIPE.
@@ -34,7 +36,8 @@ with tempfile.NamedTemporaryFile(
 ) as log:
     caminho_log = log.name
     srv = subprocess.Popen(
-        [py, "-u", "servidor.py", porta],
+        [py, "-u", "-m", "src.servidor", porta],
+        cwd=raiz,
         stdout=log,
         stderr=subprocess.STDOUT,
         text=True,
@@ -56,7 +59,8 @@ try:
         esperado += sum(nums)
 
         p = subprocess.Popen(
-            [py, "cliente.py", porta, "127.0.0.1"],
+            [py, "-m", "src.cliente", porta, "127.0.0.1"],
+            cwd=raiz,
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,

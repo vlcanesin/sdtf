@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from config import ler_configuracao, parametros_cliente
-from frontend import ConfigFrontend
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.config import ler_configuracao, parametros_cliente
+from src.frontend import ConfigFrontend
 
 
 class TestConfiguracao(unittest.TestCase):
@@ -19,15 +19,19 @@ class TestConfiguracao(unittest.TestCase):
 
     def test_cliente_e_frontend_leem_parametros(self):
         with patch.dict('os.environ', {'SD_K_REDISCOVERY': '6', 'SD_TIMEOUT_MS': '80',
-                                     'SD_FE_MAX_PENDENTES': '12', 'SD_TIMEOUT_RM_S': '2',
+                                     'SD_FE_MAX_PENDENTES': '12', 'SD_FE_RESPOSTA_S': '0.04',
                                      'SD_RETRANSMISSAO_S': '0.3'}):
             self.assertEqual(parametros_cliente(), (0.08, 6))
             cfg = ConfigFrontend.do_ambiente()
-            self.assertEqual((cfg.max_pendentes, cfg.timeout_rm, cfg.retransmissao), (12, 2, 0.3))
+            self.assertEqual((cfg.max_pendentes, cfg.retransmissao), (12, 0.3))
+            self.assertEqual(cfg.timeout_resposta, 0.04)
 
     def test_rejeita_parametros_invalidos(self):
         for valor in ('0', '-1', 'nan', 'inf'):
-            with patch.dict('os.environ', {'SD_TIMEOUT_RM_S': valor}):
+            with patch.dict('os.environ', {'SD_FE_RESPOSTA_S': valor}):
+                with self.assertRaises(ValueError):
+                    ConfigFrontend.do_ambiente()
+            with patch.dict('os.environ', {'SD_RETRANSMISSAO_S': valor}):
                 with self.assertRaises(ValueError):
                     ConfigFrontend.do_ambiente()
             with patch.dict('os.environ', {'SD_TIMEOUT_MS': valor}):

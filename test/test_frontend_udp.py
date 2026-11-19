@@ -7,11 +7,11 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado
-from transporte_frontend import TransporteFrontendUDP, encaminhar_cliente
-from processamento import ProcessamentoCliente
-from descoberta import descobrir_servidor
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado
+from src.transporte_frontend import TransporteFrontendUDP, encaminhar_cliente
+from src.processamento import ProcessamentoCliente
+from src.descoberta import descobrir_servidor
 from simulador_cluster import ReplicaSimulada
 
 
@@ -69,13 +69,13 @@ class TestFrontendUDP(unittest.TestCase):
         patcher = patch.dict('os.environ', {'SD_LOSS': '0'})
         patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = patch('protocolo.log')
+        patcher = patch('src.protocolo.log')
         patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = patch('descoberta.log')
+        patcher = patch('src.descoberta.log')
         patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = patch('processamento.log')
+        patcher = patch('src.processamento.log')
         patcher.start()
         self.addCleanup(patcher.stop)
 

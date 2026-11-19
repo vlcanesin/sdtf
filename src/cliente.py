@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Cliente do serviço distribuído de soma.
-# Uso: python3 cliente.py <porta> [endereco_de_descoberta] [--show_logs]
+# Uso na raiz: python3 -m src.cliente <porta> [endereco_de_descoberta] [--show_logs]
 
 import argparse
 import queue

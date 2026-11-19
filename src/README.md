@@ -24,6 +24,7 @@ Kamille K. Pimentel, Victor L. R. Canesin e Vitor A. Arguilar.
 
 ## 2. Como executar
 
+Execute os comandos na raiz do repositório, usando módulos (`python -m src...`).
 Os comandos abaixo pressupõem que um ambiente virtual esteja ativado. Se
 não estiver usando um ambiente virtual, você pode executar os programas
 com `python3` no macOS/Linux ou com `python` no Windows, conforme a
@@ -34,13 +35,13 @@ instalação disponível.
 Em uma máquina que atuará como servidora, execute:
 
 ``` bash
-python servidor.py 4000
+python -m src.servidor 4000
 ```
 
 Em macOS/Linux, também é possível usar:
 
 ``` bash
-python3 servidor.py 4000
+python3 -m src.servidor 4000
 ```
 
 O argumento `4000` representa a porta UDP utilizada pelo serviço. É
@@ -55,13 +56,13 @@ requisições dos clientes.
 Em cada máquina cliente, execute:
 
 ``` bash
-python cliente.py 4000
+python -m src.cliente 4000
 ```
 
 Em macOS/Linux, também é possível usar:
 
 ``` bash
-python3 cliente.py 4000
+python3 -m src.cliente 4000
 ```
 
 O cliente utiliza a porta informada para localizar o servidor por
@@ -88,13 +89,13 @@ Abra dois terminais e ative o ambiente virtual em ambos.
 No primeiro terminal, inicie o servidor:
 
 ``` bash
-python servidor.py 4000
+python -m src.servidor 4000
 ```
 
 No segundo terminal, inicie o cliente informando o endereço de loopback:
 
 ``` bash
-python cliente.py 4000 127.0.0.1
+python -m src.cliente 4000 127.0.0.1
 ```
 
 O segundo argumento é opcional e define o endereço usado na descoberta.
@@ -107,7 +108,7 @@ Também é possível enviar números a partir de um comando ou arquivo, sem
 digitá-los manualmente. Por exemplo, em ambientes com o comando `seq`:
 
 ``` bash
-seq 1 1000000 | python cliente.py 4000
+seq 1 1000000 | python -m src.cliente 4000
 ```
 
 Nesse exemplo, o cliente lê os números de 1 a 1.000.000 e os envia
@@ -131,7 +132,7 @@ na mesma porta escolhida pelo teste.
 **Teste padrão**
 
 ``` bash
-python teste_local.py
+python -m src.teste_local
 ```
 
 Utiliza 4 clientes, com 500 requisições por cliente e sem perda
@@ -140,7 +141,7 @@ simulada.
 **Personalizar clientes e requisições**
 
 ``` bash
-python teste_local.py 4 500
+python -m src.teste_local 4 500
 ```
 
 Os argumentos representam:
@@ -151,7 +152,7 @@ Os argumentos representam:
 **Teste com perda simulada de pacotes**
 
 ``` bash
-python teste_local.py 4 500 0.2
+python -m src.teste_local 4 500 0.2
 ```
 
 O terceiro argumento define a fração de perda simulada: `0.2`
@@ -192,15 +193,15 @@ ainda precisam conectar sua configuração a essa leitura.
 | `SD_TIMEOUT_MS` | Define o tempo de espera do cliente por uma resposta, em milissegundos. Após o timeout, a requisição é reenviada. | `50` |
 | `SD_K_REDISCOVERY` | Define quantos timeouts consecutivos provocam nova descoberta, preservando sessão e pedido pendente. | `3` |
 | `SD_FE_MAX_PENDENTES` | Limita os pedidos simultâneos admitidos pelo frontend. | `64` |
-| `SD_RETRANSMISSAO_S` | Intervalo de reenvio de operações às réplicas, em segundos. | `0.2` |
-| `SD_TIMEOUT_RM_S` | Prazo para resposta de RM antes de removê-lo da lista ativa, em segundos. | `1.5` |
+| `SD_RETRANSMISSAO_S` | Intervalo de reenvio da mesma operação, em segundos. | `0.05` |
+| `SD_FE_RESPOSTA_S` | Prazo por operação para todos os RMs responderem; marca os ausentes como inativos. | `0.05` |
 | `SD_LOSS` | Define a fração de pacotes descartados artificialmente durante o envio, para testar a tolerância a perdas. | `0` |
 
 **Configurar um timeout de 50 milissegundos** (exemplo para
 macOS/Linux):
 
 ``` bash
-SD_TIMEOUT_MS=50 python3 cliente.py 4000 127.0.0.1
+SD_TIMEOUT_MS=50 python3 -m src.cliente 4000 127.0.0.1
 ```
 
 A simulação de perdas é destinada a testes. Sem `SD_LOSS` configurada, o
@@ -839,85 +840,127 @@ necessário seguir um padrão específico exigido pelo trabalho.
 
 ## 7. Frontend da Parte 2
 
-O frontend recebe pedidos, atribui uma sequência global e confirma o resultado
-quando a maioria dos RMs ativos responde com a mesma contagem e soma. Uma
-thread trata cada pedido novo admitido. Retransmissões preservam sessão, ID e
-sequência; há um limite de operações simultâneas para controlar os recursos.
+O frontend recebe pedidos, atribui uma sequência global e espera todos os RMs
+ativos responderem ou o prazo da operação terminar. Depois exige maioria de
+respostas concordantes em contagem e soma. Uma thread trata cada pedido novo;
+duplicatas usam a mesma operação, sem criar outra thread ou sequência.
 
-### 7.1. Estado compartilhado
+### 7.1. Estado compartilhado e tabela de servidores
 
-`EstadoServidor` e `EntradaCliente` ficam em `estado.py` e continuam disponíveis
-por importação de `processamento.py`, preservando a Parte 1. O servidor cria uma
-instância e fornece `estado=estado` ao construtor de `Frontend`. O serviço RM
-deve receber essa mesma instância quando o nó trocar de papel, após a suspensão
-do serviço anterior. O lock é reentrante e também protege a condição do FE.
+`src.estado.EstadoServidor` é compartilhado pelos serviços FE e RM. O loop do
+servidor fornece a mesma instância ao trocar de papel, após suspender o serviço
+anterior. Seu lock reentrante protege clientes, acumuladores e membros.
 
-`estado.servidores_ativos` retorna um conjunto imutável com o FE e os RMs da
-visão atual. Os IDs são inteiros derivados do IP. Essa informação está disponível
-para o ACK da descoberta entre servidores que será integrado pelo grupo;
-o formato da descoberta dos clientes não mudou.
+`estado.servidores` retorna uma fotografia imutável de `ID -> ativo`, incluindo
+servidores inativos. O ID é o inteiro correspondente ao IPv4, por exemplo
+`int(ipaddress.IPv4Address(ip))`. `servidores_ativos` retorna somente os IDs
+ativos, incluindo o FE. `VisaoCluster` identifica época, revisão, FE e RMs aptos
+a votar; o FE não conta como réplica.
 
-`snapshot()` copia sequência, soma global e o último resultado por
-`(IP, porta, UUID)`. A cópia é imutável e não guarda histórico de operações.
-`instalar(snapshot)` valida a tabela completa e impede retrocesso dos resultados
-já confirmados. A instalação deve ocorrer antes de ativar o serviço; o receptor
-de rede deve verificar a origem, a versão e a completude da transferência.
+`registrar_servidor(id)` cria uma entrada inativa, sem apagar entradas anteriores.
+`atualizar_visao(visao)` muda as flags de IDs já conhecidos. No RM,
+`set_servidores(visao, tabela)` instala a tabela recebida e a visão juntas:
+ignora versões antigas, aceita repetições idênticas e rejeita conflitos de versão,
+flags inválidas ou perda de IDs conhecidos. A origem deve ser validada pelo receptor.
 
-### 7.2. Membros e recuperação
+Novos IDs vêm da descoberta, da tabela propagada ou da visão inicial fornecida
+pelo coordenador após descoberta/recuperação. Respostas de operação e NACKs de
+servidores desconhecidos não criam entradas. Um servidor inativo só volta a votar
+após descoberta e sincronização; uma resposta atrasada não o reativa.
 
-O FE controla a lista ativa. Após enviar uma operação, aguarda cada RM por
-`SD_TIMEOUT_RM_S`. Reenvios não renovam esse prazo. O detector assume a premissa
-combinada pelo grupo de comunicação sem perdas entre servidores. Sem operações
-enviadas, ele não testa atividade; o controle do nó pode encaminhar uma falha
-detectada por outro mecanismo.
+`snapshot()` copia sequência, soma global e último resultado por `(IP, porta, UUID)`.
+Não guarda histórico. `instalar(snapshot)` valida o prefixo e impede perder
+resultados confirmados. A tabela de servidores é transferida separadamente com
+sua visão; a soma sozinha não recupera a deduplicação dos pedidos.
 
-Ao remover um RM, o FE mantém seu papel, recalcula a maioria e propaga a nova
-visão. Os pedidos pendentes preservam sequência, sessão, ID e valor, mas são
-reenviados com a nova revisão e precisam receber novos votos. O RM deve devolver
-o resultado já calculado ao receber uma operação repetida nessa revisão, sem
-somá-la novamente. Respostas de revisões anteriores são ignoradas.
+### 7.2. Respostas, timeout e recuperação
 
-Para ingresso ou retorno, o FE envia o estado atual e aguarda confirmação de
-instalação antes de incluir a réplica nas votações. Se novas operações foram
-confirmadas nesse intervalo, envia um estado atualizado. Um NACK de RM ativo
-também provoca envio da tabela completa; operações ainda pendentes continuam
-sendo retransmitidas. `seq` no NACK é a última sequência aplicada pela réplica.
+Cada operação tem um prazo absoluto, iniciado no primeiro envio e definido por
+`SD_FE_RESPOSTA_S` (50 ms). Retransmissões e votos repetidos não renovam esse prazo.
+Uma falha local de envio não inicia a contagem de ausência dos RMs. O intervalo
+de reenvio é definido separadamente por `SD_RETRANSMISSAO_S`.
 
-Sem RMs, o FE permanece ativo e responde à descoberta. Pode repetir ACKs já
-confirmados, mas não admite novas somas. Pedidos em andamento aguardam réplicas;
-o frontend não calcula um resultado local como substituto da replicação.
+Antes do prazo, o FE espera todos os participantes, mesmo que já tenha maioria.
+No timeout, marca como inativos os RMs sem resposta, recalcula a maioria entre os
+remanescentes e propaga a tabela completa com nova revisão. Não inicia eleição.
+Conserva os votos já recebidos dos sobreviventes para a mesma operação e só
+confirma após a publicação da topologia. Respostas de revisões antigas são
+ignoradas; sequências, sessões, IDs e valores dos pedidos permanecem iguais.
 
-### 7.3. Ligação ao servidor e transporte
+Respostas divergentes não são ausência. O FE só confirma se houver maioria
+concordante; sem concordância, mantém a operação pendente. Um NACK solicita o
+prefixo confirmado completo, não vale como voto nem renova o prazo de resposta.
+Após mudança de visão, pedidos ainda incompletos são retransmitidos e recebem
+novo prazo no primeiro envio dessa revisão. O RM deve repetir o resultado
+da sequência já aplicada sem somar novamente.
 
-O loop de `servidor.py` elege o papel pela FSM e encaminha cada mensagem ao
-serviço correspondente. Os métodos de recepção do FE não aguardam quórum.
-Deve haver um único receptor por socket, sem outro consumidor descartando dados.
+Essa política segue o esclarecimento repassado ao grupo em 19/11: a contagem de
+falhas consecutivas se aplica ao heartbeat e à redescoberta do cliente. Para
+respostas às operações, o FE atualiza os ativos ao vencer o prazo individual.
+Os prazos do FE são fixos e configuráveis; estimativa de RTT e calibração na rede
+do laboratório ainda não foram implementadas nesta parte. O heartbeat pertence
+ao serviço de eleição e seus parâmetros precisam ser validados com o Víctor.
+`ConfigFrontend` usa `timeout_resposta`/`SD_FE_RESPOSTA_S`; o antigo `timeout_rm`
+foi removido, e `SD_TIMEOUT_RM_S` não controla mais as operações do FE.
+
+Para ingresso/retorno, a descoberta chama `fe.preparar_replica(id)`. O FE registra
+e propaga a entrada inativa, envia o estado confirmado e aguarda
+`confirmar_sincronizacao(id, epoca, visao, seq)`. Se novas somas foram confirmadas,
+envia um snapshot atualizado. Só então ativa o RM e propaga novamente. Mudanças
+de visão invalidam confirmações de sincronização anteriores; a descoberta deve
+repetir a preparação quando necessário.
+
+Sem RMs, o FE permanece ativo, responde à descoberta de clientes e repete ACKs
+já confirmados. Não admite novas somas nem confirma pedidos pendentes sem votos;
+essas operações aguardam uma réplica sincronizada.
+
+### 7.3. Ligação à descoberta, FSM e transporte
+
+A integração com o loop de `servidor.py` ainda precisa ser conectada. O loop
+encaminhará as mensagens ao serviço escolhido pela FSM. Deve haver um único
+receptor por socket; FE e heartbeat não devem disputar o recebimento do mesmo canal.
 
 | Chamada | Uso pelo coordenador/receptor |
 |---|---|
-| `ativar(visao, estado_recuperado=None)` | Libera o FE após eleição e recuperação. Sem snapshot explícito, usa o estado compartilhado. |
-| `suspender()` | Interrompe o serviço anterior e aguarda suas threads antes da troca de papel. |
-| `receber_requisicao(cliente, sessao, id_req, valor)` | Admite um pedido decodificado. |
+| `ativar(visao, estado_recuperado=None)` | Ativa após descoberta/eleição e recuperação; sem snapshot explícito, usa o estado compartilhado. |
+| `suspender()` | Interrompe o serviço anterior e aguarda as threads antes de trocar o papel. |
+| `receber_requisicao(cliente, sessao, id_req, valor)` | Admite pedido decodificado, sem esperar respostas na thread de recepção. |
 | `receber_resposta(resposta)` | Recebe voto de RM com origem validada. |
-| `verificar_timeouts()` | Executa a manutenção no timeout do loop principal, inclusive após todos os pedidos concluírem. |
-| `informar_membro('falha', replica)` | Remove RM cuja falha já foi detectada pelo nó. |
-| `preparar_replica(replica)` | Inicia a sincronização para ingresso/retorno. |
-| `confirmar_sincronizacao(replica, epoca, visao, seq)` | Recebe confirmação do estado instalado antes de admitir o RM. |
-| `receber_nack(replica, seq, epoca, visao)` | Envia o prefixo confirmado completo, com deduplicação. |
+| `verificar_timeouts()` | Atualiza ausentes e repete publicação pendente; também é chamado pelos trabalhadores. |
+| `preparar_replica(id)` | Entrada para a descoberta registrar e iniciar sincronização do servidor. |
+| `confirmar_sincronizacao(id, epoca, visao, seq)` | Libera o RM para votar após instalar o estado atual. |
+| `informar_membro('falha', id)` | Permite ao nó notificar remoção explicitamente. |
+| `receber_nack(id, seq, epoca, visao)` | Envia prefixo confirmado completo, incluindo deduplicação. |
+| `estado.set_servidores(visao, tabela)` | Instala no RM a tabela propagada por um FE cuja origem foi validada. |
 
 `TransporteFrontendUDP(socket_clientes, enviar_operacao, enviar_estado,
-propagar_topologia)` mantém o protocolo externo existente. Os três callbacks
-pertencem ao canal do cluster, ainda a integrar com os colegas. Recebem,
-respectivamente, `operacao`, `(replica, visao, snapshot)` e `visao`. Devem retornar
-rapidamente, sem chamar transições de papel ou mudanças de membros de forma
-reentrante. O transporte deve entregar a topologia para todos os nós ativos,
-incluindo o novo membro, e preservar a identificação da revisão nas mensagens.
-Uma falha local ao propagá-la bloqueia novas admissões e confirmações até o reenvio.
+propagar_topologia)` mantém o formato dos pacotes de clientes. Os callbacks do
+cluster recebem `operacao`, `(id, visao, snapshot)` e **`(visao, servidores)`**,
+respectivamente. O último mudou de assinatura para incluir todos os IDs e flags,
+inclusive os inativos. A tabela fornecida é uma cópia imutável.
 
-### 7.4. Validação e pendências
+Os callbacks devem retornar rapidamente e não chamar mudanças de papel ou membros
+de forma reentrante. Rede, escrita e espera não mantêm o lock do estado. Falha local
+ao publicar a tabela bloqueia admissões e confirmações até o reenvio. A entrega
+multicast da topologia e a serialização da tabela ainda pertencem ao transporte
+do cluster; concluir um callback não prova que os demais nós receberam o pacote.
 
-Na raiz, `python3 src/teste_cluster.py --udp` executa testes de sessões, cliente,
-estado compartilhado, membros, recuperação e UDP em loopback. Réplicas e mudanças
-de papel são simuladas. Ainda faltam a ligação à FSM real, o codec do canal interno,
-a descoberta de servidores, a transferência de estado em rede e os testes de
-multicast/eleição no Linux. `servidor.py` continua executando a Parte 1.
+### 7.4. Execução, validação e pendências
+
+Seguindo a organização em módulos, execute na raiz do repositório:
+
+```bash
+python3 -m src.servidor 4000
+python3 -m src.cliente 4000 127.0.0.1
+python3 -m src.teste_cluster --udp
+```
+
+`servidor.py` ainda executa a Parte 1. O frontend é testado como componente, com
+réplicas e promoções simuladas. A suíte cobre registro/propagação da tabela, espera
+por todos os RMs, prazo absoluto, remoção e retorno, divergências, deduplicação,
+concorrência, redescoberta do cliente e UDP local.
+
+Faltam a ligação à FSM real, descoberta de servidores (Víctor), codec/multicast do
+cluster, transferência de estado em rede e integração com a replicação (Vitor).
+Os testes Windows não comprovam tempo de detecção, eleição ou multicast no Linux.
+Os scripts manuais de heartbeat da branch de eleição são separados desta suíte.
