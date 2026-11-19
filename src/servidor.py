@@ -1,16 +1,16 @@
 # Servidor do serviço distribuído de soma.
-# Uso: python3 servidor.py <porta> [--show_logs]
+# Uso na raiz: python3 -m src.servidor <porta> [--show_logs]
 
 import argparse
 import signal
 import socket
 import sys
 
-import protocolo as P
-from descoberta import DescobertaServidor
-from interface import InterfaceServidor
-from processamento import EstadoServidor, ProcessamentoServidor
-from utils import configurar_stderr, log
+import src.protocolo as P
+from src.descoberta import DescobertaServidor
+from src.interface import InterfaceServidor
+from src.processamento import EstadoServidor, ProcessamentoServidor
+from src.utils import configurar_stderr, log
 
 
 def interpretar_argumentos():

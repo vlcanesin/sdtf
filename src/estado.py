@@ -6,8 +6,8 @@ from types import MappingProxyType
 from typing import Mapping, Tuple
 from uuid import UUID
 
-import protocolo as P
-from utils import log
+import src.protocolo as P
+from src.utils import log
 
 MASK64 = P.MASK64
 ChaveCliente = Tuple[str, int, UUID]
@@ -75,6 +75,7 @@ class EstadoServidor:
         # Inicializa a soma total dos valores recebidos.
         self.total_sum = 0
         self.visao = None
+        self._servidores = {}
 
     def registrar(self, addr, sessao):
         """Registra uma sessão sem reiniciar seu estado se ela já existir."""
@@ -144,9 +145,60 @@ class EstadoServidor:
 
     def membros(self):
         with self.lock:
-            if self.visao is None:
-                return frozenset()
-            return self.visao.replicas | {self.visao.frontend}
+            return frozenset(s for s, ativo in self._servidores.items() if ativo)
+
+    @property
+    def servidores(self):
+        """Fotografia ID -> ativo; preserva os servidores que ficaram inativos."""
+        with self.lock:
+            return MappingProxyType(dict(self._servidores))
+
+    def registrar_servidor(self, id_servidor):
+        """A descoberta registra o ID numérico do IPv4, ainda sem direito a voto."""
+        if type(id_servidor) is not int or not 0 <= id_servidor <= 0xffffffff:
+            raise ValueError('ID de servidor deve representar um IPv4')
+        with self.lock:
+            if id_servidor in self._servidores:
+                return False
+            self._servidores[id_servidor] = False
+            return True
+
+    def atualizar_visao(self, visao):
+        """Atualização local do FE; não cria entradas a partir de respostas."""
+        with self.lock:
+            ativos = visao.replicas | {visao.frontend}
+            if not ativos <= self._servidores.keys():
+                raise ValueError('Servidor não registrado pela descoberta')
+            self.set_servidores(visao, {s: s in ativos for s in self._servidores})
+
+    def set_servidores(self, visao, servidores):
+        """Instala tabela propagada pelo FE; o receptor valida sua origem.
+
+        Versão e tabela são instaladas juntas para não misturar duas topologias.
+        Chamadas repetidas são idempotentes; versões antigas são descartadas.
+        """
+        tabela = dict(servidores)
+        if any(type(s) is not int or not 0 <= s <= 0xffffffff or type(a) is not bool
+               for s, a in tabela.items()):
+            raise ValueError('Tabela de servidores inválida')
+        ativos = frozenset(s for s, a in tabela.items() if a)
+        if ativos != visao.replicas | {visao.frontend}:
+            raise ValueError('Tabela e visão não correspondem')
+        with self.lock:
+            if self.visao is not None:
+                anterior = (self.visao.epoca, self.visao.visao)
+                versao = (visao.epoca, visao.visao)
+                if versao < anterior:
+                    return False
+                if versao == anterior:
+                    if visao != self.visao or tabela != self._servidores:
+                        raise ValueError('Topologias diferentes na mesma versão')
+                    return False
+            if not self._servidores.keys() <= tabela.keys():
+                raise ValueError('Tabela perdeu servidores conhecidos')
+            self._servidores = tabela
+            self.visao = visao
+            return True
 
     @property
     def servidores_ativos(self):

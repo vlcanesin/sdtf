@@ -13,8 +13,8 @@ import time
 from typing import Callable, Dict, FrozenSet, Protocol, Tuple
 from uuid import UUID
 
-from estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
-from config import ler_configuracao
+from src.estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
+from src.config import ler_configuracao
 
 MASK64 = (1 << 64) - 1
 Endereco = Tuple[str, int]
@@ -48,7 +48,8 @@ class VisaoCluster:
     def __post_init__(self):
         object.__setattr__(self, 'replicas', frozenset(self.replicas))
         if (not all(_inteiro(x) for x in (self.epoca, self.visao, self.frontend))
-                or any(not _inteiro(x) for x in self.replicas)
+                or self.frontend > 0xffffffff
+                or any(not _inteiro(x) or x > 0xffffffff for x in self.replicas)
                 or self.frontend in self.replicas):
             raise ValueError('Visão inválida ou frontend incluído nas réplicas')
 
@@ -83,19 +84,19 @@ class ConfigFrontend:
     max_pendentes: int = 64
     retransmissao: float = 0.050
     quorum: Callable[[int], int] = maioria
-    timeout_rm: float = 1.5
+    timeout_resposta: float = 0.050
 
     @classmethod
     def do_ambiente(cls):
         valores = ler_configuracao()
         return cls(max_pendentes=int(valores.get('SD_FE_MAX_PENDENTES', '64')),
-                   retransmissao=float(valores.get('SD_RETRANSMISSAO_S', '0.2')),
-                   timeout_rm=float(valores.get('SD_TIMEOUT_RM_S', '1.5')))
+                   retransmissao=float(valores.get('SD_RETRANSMISSAO_S', '0.05')),
+                   timeout_resposta=float(valores.get('SD_FE_RESPOSTA_S', '0.05')))
 
     def __post_init__(self):
         if (type(self.max_pendentes) is not int or self.max_pendentes < 1
                 or not math.isfinite(self.retransmissao) or self.retransmissao <= 0
-                or not math.isfinite(self.timeout_rm) or self.timeout_rm <= 0):
+                or not math.isfinite(self.timeout_resposta) or self.timeout_resposta <= 0):
             raise ValueError('Limites do frontend devem ser positivos e finitos')
 
 
@@ -105,7 +106,7 @@ class TransporteFrontend(Protocol):
                    resultado: ResultadoCliente) -> None: ...
     def enviar_descoberta(self, cliente: Endereco, sessao: UUID) -> None: ...
     def enviar_estado(self, replica: int, visao: VisaoCluster, estado: EstadoRecuperado) -> None: ...
-    def propagar_topologia(self, visao: VisaoCluster) -> None: ...
+    def propagar_topologia(self, visao: VisaoCluster, servidores) -> None: ...
 
 
 @dataclass
@@ -113,6 +114,7 @@ class _Pendente:
     operacao: Operacao
     respostas: Dict[int, Tuple[int, int]] = field(default_factory=dict)
     divergentes: set = field(default_factory=set)
+    prazo_resposta: float | None = None
 
 
 class Frontend:
@@ -133,7 +135,6 @@ class Frontend:
         self._seq = self.dados.num_reqs
         self._topologia_pendente = False
         self._sincronizando = {}
-        self._aguardando = {}
         self._pendentes = {}
         self._por_cliente = {}
         self._threads = set()
@@ -152,16 +153,20 @@ class Frontend:
             with self._cond:
                 if self._ativo or self._threads:
                     raise RuntimeError('Suspenda e aguarde os trabalhadores antes de ativar')
-                if self._visao and ((visao.epoca, visao.visao) <=
-                                    (self._visao.epoca, self._visao.visao)):
+                atual = self.dados.visao
+                if atual and ((visao.epoca, visao.visao) <=
+                              (atual.epoca, atual.visao)):
                     raise ValueError('A nova visão deve avançar a época/versão')
+                # A visão inicial vem da descoberta/recuperação do coordenador.
+                tabela = dict(self.dados.servidores)
+                ativos = visao.replicas | {visao.frontend}
+                tabela = {s: s in ativos for s in tabela.keys() | ativos}
                 self.dados.instalar(e)
+                self.dados.set_servidores(visao, tabela)
                 self._visao, self._quorum = visao, quorum
-                self.dados.visao = visao
                 self._seq = e.seq
                 self._topologia_pendente = False
                 self._sincronizando.clear()
-                self._aguardando.clear()
                 self._pendentes.clear()
                 self._por_cliente.clear()
                 self._ativo = True
@@ -267,11 +272,10 @@ class Frontend:
                     or r.replica not in v.replicas or r.num_reqs != r.seq
                     or not 1 <= r.seq <= self._seq):
                 return False
-            espera = self._aguardando.get(r.replica)
-            if espera is not None and r.seq >= espera[0]:
-                del self._aguardando[r.replica]
             p = self._pendentes.get(r.seq)
             if p is None or r.replica in p.divergentes:
+                return False
+            if p.prazo_resposta is not None and self.relogio() >= p.prazo_resposta:
                 return False
             voto = (r.num_reqs, r.total_sum)
             anterior = p.respostas.get(r.replica)
@@ -285,6 +289,8 @@ class Frontend:
 
     def _resultado(self, p):
         if self._topologia_pendente or not self._visao.replicas:
+            return None
+        if not self._visao.replicas <= p.respostas.keys() | p.divergentes:
             return None
         votos = Counter(p.respostas.values())
         vencedores = [r for r, n in votos.items() if n >= self._quorum]
@@ -307,11 +313,6 @@ class Frontend:
                         or not _inteiro(seq) or seq > self.dados.num_reqs):
                     return False
                 atual, estado = self._visao, self.dados.snapshot()
-                # O NACK prova atividade, mas não conta como voto. A réplica
-                # recebe um novo prazo para instalar o estado e responder.
-                espera = self._aguardando.get(replica)
-                if espera is not None:
-                    self._aguardando[replica] = (espera[0], self.relogio())
             try:
                 self.transporte.enviar_estado(replica, atual, estado)
             except OSError as exc:
@@ -320,7 +321,7 @@ class Frontend:
             return True
 
     def informar_membro(self, evento, replica):
-        """O ingresso requer confirmação de sincronização antes de votar."""
+        """Recebe eventos do nó. Ingresso/retorno vem da descoberta de servidor."""
         if evento in ('ingresso', 'retorno'):
             return self.preparar_replica(replica)
         if evento != 'falha':
@@ -335,22 +336,23 @@ class Frontend:
             return True
 
     def _alterar_membros(self, membros):
-        # Chamado sob a barreira de emissão. Mantém seq/ID/valor, mas pede
-        # novos votos da revisão atual; respostas antigas não completam pedidos.
+        # Mantém as respostas dos sobreviventes para a mesma operação. A nova
+        # revisão impede que respostas atrasadas reativem um membro removido.
         with self._cond:
             nova = replace(self._visao, visao=self._visao.visao + 1, replicas=membros)
             quorum = self.config.quorum(len(nova.replicas))
             if type(quorum) is not int or not 1 <= quorum <= max(1, len(nova.replicas)):
                 raise ValueError('Quórum inválido')
-            self._visao = self.dados.visao = nova
+            self.dados.atualizar_visao(nova)
+            self._visao = nova
             self._quorum = quorum
             self._sincronizando.clear()
-            self._aguardando.clear()
             self._topologia_pendente = True
             for p in self._pendentes.values():
                 p.operacao = replace(p.operacao, visao=nova.visao)
-                p.respostas.clear()
-                p.divergentes.clear()
+                p.respostas = {r: voto for r, voto in p.respostas.items() if r in membros}
+                p.divergentes.intersection_update(membros)
+                p.prazo_resposta = None
             self._cond.notify_all()
         self._publicar_topologia()
         self._evento('membros', replicas=sorted(nova.replicas), visao=nova.visao,
@@ -360,7 +362,7 @@ class Frontend:
         if not self._topologia_pendente:
             return True
         try:
-            self.transporte.propagar_topologia(self._visao)
+            self.transporte.propagar_topologia(self._visao, self.dados.servidores)
         except OSError as exc:
             self._evento('erro_envio', erro=str(exc))
             return False
@@ -370,11 +372,7 @@ class Frontend:
         return True
 
     def verificar_timeouts(self):
-        """Chamado pelos trabalhadores e pelo loop principal a cada timeout.
-
-        Premissa acordada: comunicação sem perdas entre servidores. Ausência
-        de resposta após timeout_rm retira o RM, sem iniciar eleição do FE.
-        """
+        """Marca ausentes após o prazo da operação, sem disparar eleição."""
         with self._emissao:
             with self._cond:
                 if not self._ativo:
@@ -382,22 +380,28 @@ class Frontend:
             if not self._publicar_topologia():
                 return frozenset()
             with self._cond:
-                agora = self.relogio()
-                ausentes = {r for r, (_, inicio) in self._aguardando.items()
-                            if agora - inicio >= self.config.timeout_rm}
+                ausentes = set()
+                for p in self._pendentes.values():
+                    if p.prazo_resposta is not None and self.relogio() >= p.prazo_resposta:
+                        ausentes.update(self._visao.replicas - p.respostas.keys() - p.divergentes)
                 membros = self._visao.replicas - ausentes
             if ausentes:
                 self._alterar_membros(membros)
-                for replica in sorted(ausentes):
-                    self._evento('falha', replica=replica)
+            for replica in sorted(ausentes):
+                self._evento('falha', replica=replica)
             return frozenset(ausentes)
 
     def preparar_replica(self, replica):
+        """Entrada da descoberta: registra, propaga e inicia sincronização."""
         with self._emissao:
             with self._cond:
-                if (not self._ativo or not _inteiro(replica)
+                if (not self._ativo or not _inteiro(replica) or replica > 0xffffffff
                         or replica in self.dados.membros()):
                     return False
+                nova = self.dados.registrar_servidor(replica)
+            if nova:
+                self._alterar_membros(self._visao.replicas)
+            with self._cond:
                 v, e = self._visao, self.dados.snapshot()
                 self._sincronizando[replica] = (v.epoca, v.visao, e.seq)
             try:
@@ -435,10 +439,8 @@ class Frontend:
                     op = p.operacao
                     pronto = self._resultado(p) is not None and op.seq == self.dados.num_reqs + 1
                     restante = prazo - self.relogio()
-                    if self._aguardando:
-                        limite = min(inicio + self.config.timeout_rm
-                                     for _, inicio in self._aguardando.values())
-                        restante = min(restante, limite - self.relogio())
+                    if p.prazo_resposta is not None and p.prazo_resposta > self.relogio():
+                        restante = min(restante, p.prazo_resposta - self.relogio())
                     if not pronto and restante > 0:
                         self._cond.wait(restante)
                         continue
@@ -463,12 +465,15 @@ class Frontend:
                         return
                     if not self._topologia_pendente and self._visao.replicas:
                         with self._cond:
-                            for replica in self._visao.replicas:
-                                if replica not in p.respostas and replica not in p.divergentes:
-                                    self._aguardando.setdefault(replica, (op.seq, self.relogio()))
+                            iniciou = p.prazo_resposta is None
+                            if iniciou:
+                                p.prazo_resposta = self.relogio() + self.config.timeout_resposta
                         try:
                             self.transporte.enviar_operacao(op)
                         except OSError as exc:
+                            with self._cond:
+                                if iniciou:
+                                    p.prazo_resposta = None
                             self._evento('erro_envio', seq=op.seq, erro=str(exc))
                     prazo = self.relogio() + self.config.retransmissao
         except Exception as exc:

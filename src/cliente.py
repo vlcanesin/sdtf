@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Cliente do serviço distribuído de soma.
-# Uso: python3 cliente.py <porta> [endereco_de_descoberta] [--show_logs]
+# Uso na raiz: python3 -m src.cliente <porta> [endereco_de_descoberta] [--show_logs]
 
 import argparse
 import queue
@@ -9,12 +9,12 @@ import sys
 import threading
 import uuid
 
-from utils import configurar_stderr, log
-from descoberta import descobrir_servidor
-from interface import InterfaceCliente
-from processamento import ProcessamentoCliente
-from config import parametros_cliente
-import protocolo as P
+from src.utils import configurar_stderr, log
+from src.descoberta import descobrir_servidor
+from src.interface import InterfaceCliente
+from src.processamento import ProcessamentoCliente
+import src.protocolo as P
+from src.config import parametros_cliente
 
 # Define o tempo limite de espera em segundos (padrão: 50 ms).
 TIMEOUT, MAX_TIMEOUTS = parametros_cliente()

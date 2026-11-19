@@ -10,8 +10,8 @@ from dataclasses import replace
 from unittest.mock import Mock
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from frontend import (Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado,
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.frontend import (Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado,
                       RespostaReplica, ResultadoCliente, MASK64)
 
 
@@ -22,6 +22,7 @@ class Transporte:
         self.descobertas = queue.Queue()
         self.recuperacoes = queue.Queue()
         self.topologias = queue.Queue()
+        self.tabelas = queue.Queue()
 
     def enviar_operacao(self, op):
         self.operacoes.put(op)
@@ -35,15 +36,16 @@ class Transporte:
     def enviar_estado(self, replica, visao, estado):
         self.recuperacoes.put((replica, visao, estado))
 
-    def propagar_topologia(self, visao):
+    def propagar_topologia(self, visao, servidores):
         self.topologias.put(visao)
+        self.tabelas.put(servidores)
 
 
 class TestFrontend(unittest.TestCase):
     def setUp(self):
         self.t = Transporte()
         self.ui = Mock()
-        self.fe = Frontend(self.t, self.ui, ConfigFrontend(retransmissao=0.2))
+        self.fe = Frontend(self.t, self.ui, ConfigFrontend(retransmissao=0.2, timeout_resposta=1))
         self.addCleanup(self.fe.suspender)
         self.v = VisaoCluster(1, 1, 9, frozenset({1, 2, 3}))
         self.fe.ativar(self.v, EstadoRecuperado(0, 0, {}))
@@ -62,6 +64,7 @@ class TestFrontend(unittest.TestCase):
     def confirmar(self, op, total):
         self.fe.receber_resposta(self.voto(op, 1, total))
         self.fe.receber_resposta(self.voto(op, 2, total))
+        self.fe.receber_resposta(self.voto(op, 3, total))
         return self.t.acks.get(timeout=2)[2]
 
     def test_quorum_e_duplicata_concluida(self):
@@ -124,7 +127,7 @@ class TestFrontend(unittest.TestCase):
         a = self.op()
         self.enviar(20, sessao=UUID(int=2))
         b = self.op()
-        for replica in (1, 2):
+        for replica in (1, 2, 3):
             self.fe.receber_resposta(self.voto(b, replica, 30))
         self.assertEqual(self.fe.estado().seq, 0)
         self.confirmar(a, 10)

@@ -3,7 +3,7 @@
 O nó continua sendo dono dos sockets. Multicast e recuperação são callbacks
 fornecidos pelos módulos do cluster; este adaptador não cria outro protocolo.
 """
-import protocolo as P
+import src.protocolo as P
 
 
 class TransporteFrontendUDP:
@@ -19,8 +19,8 @@ class TransporteFrontendUDP:
     def enviar_estado(self, replica, visao, estado):
         self._estado(replica, visao, estado)
 
-    def propagar_topologia(self, visao):
-        self._topologia(visao)
+    def propagar_topologia(self, visao, servidores):
+        self._topologia(visao, servidores)
 
     def enviar_ack(self, cliente, sessao, resultado):
         return self._enviar(P.pack_ack(sessao, resultado.id_req,

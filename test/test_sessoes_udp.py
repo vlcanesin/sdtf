@@ -11,8 +11,8 @@ from uuid import UUID
 from unittest.mock import patch
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
-sys.path.insert(0, str(SRC))
-import protocolo as P
+sys.path.insert(0, str(SRC.parent))
+import src.protocolo as P
 
 
 # UUIDs distintos com os mesmos 64 bits finais para detectar truncamento.
@@ -21,16 +21,16 @@ SESSAO_B = UUID('22222222-2222-4222-8111-111111111111')
 
 class TestSessoesUDP(unittest.TestCase):
     def setUp(self):
-        patcher = patch('protocolo.log')
+        patcher = patch('src.protocolo.log')
         patcher.start()
         self.addCleanup(patcher.stop)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as reserva:
             reserva.bind(('127.0.0.1', 0))
             self.servidor = reserva.getsockname()
         self.proc = subprocess.Popen(
-            [sys.executable, '-B', str(SRC / 'servidor.py'), str(self.servidor[1])],
+            [sys.executable, '-B', '-m', 'src.servidor', str(self.servidor[1])],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env=dict(os.environ, SD_LOSS='0'),
+            cwd=SRC.parent, env=dict(os.environ, SD_LOSS='0'),
         )
         self.addCleanup(self.encerrar_servidor)
         # Confirma prontidão com uma sessão de teste separada, sem somar valores.
@@ -100,10 +100,10 @@ class TestSessoesUDP(unittest.TestCase):
             servidor.bind(('127.0.0.1', 0))
             servidor.settimeout(3)
             cliente = subprocess.Popen(
-                [sys.executable, '-B', str(SRC / 'cliente.py'),
+                [sys.executable, '-B', '-m', 'src.cliente',
                  str(servidor.getsockname()[1]), '127.0.0.1'],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, env=dict(os.environ, SD_LOSS='0', SD_TIMEOUT_MS='50'),
+                text=True, cwd=SRC.parent, env=dict(os.environ, SD_LOSS='0', SD_TIMEOUT_MS='50'),
             )
             try:
                 cliente.stdin.write('10\n')

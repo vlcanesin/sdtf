@@ -10,9 +10,9 @@ import socket
 import threading
 import time
 
-import protocolo as P
-from utils import log
-from estado import EstadoServidor, EntradaCliente
+import src.protocolo as P
+from src.utils import log
+from src.estado import EstadoServidor, EntradaCliente
 
 # Define os status possíveis para o processamento de uma requisição.
 STATUS_ERRO, STATUS_NOVA, STATUS_DUP, STATUS_FORA_ORDEM = -1, 0, 1, 2
