@@ -21,6 +21,7 @@ class Transporte:
         self.acks = queue.Queue()
         self.descobertas = queue.Queue()
         self.recuperacoes = queue.Queue()
+        self.topologias = queue.Queue()
 
     def enviar_operacao(self, op):
         self.operacoes.put(op)
@@ -31,8 +32,11 @@ class Transporte:
     def enviar_descoberta(self, addr, sessao):
         self.descobertas.put((addr, sessao))
 
-    def solicitar_recuperacao(self, replica, seq):
-        self.recuperacoes.put((replica, seq))
+    def enviar_estado(self, replica, visao, estado):
+        self.recuperacoes.put((replica, visao, estado))
+
+    def propagar_topologia(self, visao):
+        self.topologias.put(visao)
 
 
 class TestFrontend(unittest.TestCase):
@@ -151,8 +155,8 @@ class TestFrontend(unittest.TestCase):
     def test_sem_replicas_nao_aceita(self):
         self.fe.suspender()
         self.fe.ativar(replace(self.v, visao=2, replicas=frozenset()), EstadoRecuperado(0, 0, {}))
-        self.assertEqual(self.enviar(), 'inativo')
-        self.assertFalse(self.fe.receber_descoberta(self.addr, self.sessao))
+        self.assertEqual(self.enviar(), 'sem_replicas')
+        self.assertTrue(self.fe.receber_descoberta(self.addr, self.sessao))
 
     def test_limite_nao_cria_buraco(self):
         self.fe.config = ConfigFrontend(max_pendentes=1)
@@ -171,13 +175,14 @@ class TestFrontend(unittest.TestCase):
             list(pool.map(lambda n: self.enviar(sessao=UUID(int=n)), range(200, 220)))
         self.assertEqual(sorted(self.fe._pendentes), list(range(1, 22)))
 
-    def test_suspeita_nao_reduz_quorum(self):
+    def test_remocao_atualiza_quorum_sem_trocar_lider(self):
         self.enviar()
         op = self.op()
         self.fe.informar_membro('falha', 2)
         self.fe.informar_membro('falha', 3)
-        self.fe.receber_resposta(self.voto(op))
-        self.assertEqual(self.fe._quorum, 2)
+        self.assertFalse(self.fe.receber_resposta(self.voto(op)))
+        self.assertEqual(self.fe._quorum, 1)
+        self.assertEqual(self.fe._visao.frontend, self.v.frontend)
         self.assertTrue(self.t.acks.empty())
 
     def test_retransmite_mesma_operacao_sem_quorum(self):
@@ -227,7 +232,8 @@ class TestFrontend(unittest.TestCase):
 
     def test_solicita_recuperacao_sem_historico(self):
         self.assertTrue(self.fe.solicitar_recuperacao(1, 0))
-        self.assertEqual(self.t.recuperacoes.get(timeout=1), (1, 0))
+        replica, visao, estado = self.t.recuperacoes.get(timeout=1)
+        self.assertEqual((replica, visao, estado.seq), (1, self.v, 0))
         self.assertFalse(self.fe.solicitar_recuperacao(99, 0))
 
     def test_campos_invalidos(self):

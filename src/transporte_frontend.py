@@ -7,16 +7,20 @@ import protocolo as P
 
 
 class TransporteFrontendUDP:
-    def __init__(self, socket_clientes, enviar_operacao, solicitar_recuperacao):
+    def __init__(self, socket_clientes, enviar_operacao, enviar_estado, propagar_topologia):
         self._enviar = P.make_sender(socket_clientes)
         self._operacao = enviar_operacao
-        self._recuperacao = solicitar_recuperacao
+        self._estado = enviar_estado
+        self._topologia = propagar_topologia
 
     def enviar_operacao(self, operacao):
         self._operacao(operacao)
 
-    def solicitar_recuperacao(self, replica, seq):
-        self._recuperacao(replica, seq)
+    def enviar_estado(self, replica, visao, estado):
+        self._estado(replica, visao, estado)
+
+    def propagar_topologia(self, visao):
+        self._topologia(visao)
 
     def enviar_ack(self, cliente, sessao, resultado):
         return self._enviar(P.pack_ack(sessao, resultado.id_req,

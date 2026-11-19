@@ -5,13 +5,16 @@ em tempo limitado; o dono do socket autentica a origem lógica de cada réplica.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import ipaddress
 import math
 import threading
 import time
-from typing import Callable, Dict, FrozenSet, Mapping, Protocol, Tuple
+from typing import Callable, Dict, FrozenSet, Protocol, Tuple
 from uuid import UUID
+
+from estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
+from config import ler_configuracao
 
 MASK64 = (1 << 64) - 1
 Endereco = Tuple[str, int]
@@ -76,30 +79,23 @@ class RespostaReplica:
 
 
 @dataclass(frozen=True)
-class ResultadoCliente:
-    id_req: int = 0
-    valor: int = 0
-    num_reqs: int = 0
-    total_sum: int = 0
-
-
-@dataclass(frozen=True)
-class EstadoRecuperado:
-    """Prefixo reconciliado pelo cluster, incluindo pedidos sem ACK ao cliente."""
-    seq: int
-    total_sum: int
-    clientes: Mapping[ChaveCliente, ResultadoCliente]
-
-
-@dataclass(frozen=True)
 class ConfigFrontend:
     max_pendentes: int = 64
     retransmissao: float = 0.050
     quorum: Callable[[int], int] = maioria
+    timeout_rm: float = 1.5
+
+    @classmethod
+    def do_ambiente(cls):
+        valores = ler_configuracao()
+        return cls(max_pendentes=int(valores.get('SD_FE_MAX_PENDENTES', '64')),
+                   retransmissao=float(valores.get('SD_RETRANSMISSAO_S', '0.2')),
+                   timeout_rm=float(valores.get('SD_TIMEOUT_RM_S', '1.5')))
 
     def __post_init__(self):
         if (type(self.max_pendentes) is not int or self.max_pendentes < 1
-                or not math.isfinite(self.retransmissao) or self.retransmissao <= 0):
+                or not math.isfinite(self.retransmissao) or self.retransmissao <= 0
+                or not math.isfinite(self.timeout_rm) or self.timeout_rm <= 0):
             raise ValueError('Limites do frontend devem ser positivos e finitos')
 
 
@@ -108,7 +104,8 @@ class TransporteFrontend(Protocol):
     def enviar_ack(self, cliente: Endereco, sessao: UUID,
                    resultado: ResultadoCliente) -> None: ...
     def enviar_descoberta(self, cliente: Endereco, sessao: UUID) -> None: ...
-    def solicitar_recuperacao(self, replica: int, seq: int) -> None: ...
+    def enviar_estado(self, replica: int, visao: VisaoCluster, estado: EstadoRecuperado) -> None: ...
+    def propagar_topologia(self, visao: VisaoCluster) -> None: ...
 
 
 @dataclass
@@ -120,20 +117,23 @@ class _Pendente:
 
 class Frontend:
     def __init__(self, transporte: TransporteFrontend, interface,
-                 config=None, relogio=time.monotonic):
+                 config=None, relogio=time.monotonic, estado=None):
         self.transporte = transporte
         self.ui = interface
-        self.config = config or ConfigFrontend()
+        self.config = config or ConfigFrontend.do_ambiente()
         self.relogio = relogio
-        self._cond = threading.Condition()
+        self.dados = estado if estado is not None else EstadoServidor()
+        self._cond = threading.Condition(self.dados.lock)
         # Barreira de emissão: suspender aguarda envios já iniciados. Não é
         # o lock do estado, e a recepção de votos nunca precisa desta barreira.
         self._emissao = threading.RLock()
         self._ciclo = threading.Lock()
         self._ativo = False
-        self._visao = None
-        self._seq = self._confirmado = self._total = 0
-        self._clientes = {}
+        self._visao = self.dados.visao
+        self._seq = self.dados.num_reqs
+        self._topologia_pendente = False
+        self._sincronizando = {}
+        self._aguardando = {}
         self._pendentes = {}
         self._por_cliente = {}
         self._threads = set()
@@ -142,30 +142,9 @@ class Frontend:
     def _evento(self, nome, **dados):
         self.ui.evento(nome, **dados)
 
-    def ativar(self, visao, estado_recuperado):
+    def ativar(self, visao, estado_recuperado=None):
         """O coordenador garante que o prefixo não contém lacunas/conflitos."""
-        e = estado_recuperado
-        clientes = dict(e.clientes)
-        if not _inteiro(e.seq) or not _inteiro(e.total_sum):
-            raise ValueError('Estado recuperado inválido')
-        if e.seq == 0 and e.total_sum != 0:
-            raise ValueError('Estado inicial deve estar zerado')
-        for chave, r in clientes.items():
-            if (not isinstance(chave, tuple) or len(chave) != 3
-                    or not _endereco(chave[:2]) or not isinstance(chave[2], UUID)
-                    or not isinstance(r, ResultadoCliente)
-                    or not all(_inteiro(x) for x in
-                               (r.id_req, r.valor, r.num_reqs, r.total_sum))
-                    or r.num_reqs > e.seq or r.id_req > r.num_reqs
-                    or (r.id_req == 0 and r != ResultadoCliente())
-                    or (r.id_req > 0 and r.valor == 0)):
-                raise ValueError('Tabela de deduplicação inválida')
-        # Cada operação pertence a uma sessão. O último resultado global e a
-        # contagem por sessão devem estar presentes na recuperação completa.
-        if (sum(r.id_req for r in clientes.values()) != e.seq
-                or (e.seq and not any(r.num_reqs == e.seq and r.total_sum == e.total_sum
-                                     for r in clientes.values()))):
-            raise ValueError('Recuperação incompleta: falta deduplicação do prefixo')
+        e = estado_recuperado if estado_recuperado is not None else self.dados.snapshot()
         quorum = self.config.quorum(len(visao.replicas))
         if type(quorum) is not int or quorum < 1 or (visao.replicas and quorum > len(visao.replicas)):
             raise ValueError('Quórum inválido')
@@ -176,22 +155,18 @@ class Frontend:
                 if self._visao and ((visao.epoca, visao.visao) <=
                                     (self._visao.epoca, self._visao.visao)):
                     raise ValueError('A nova visão deve avançar a época/versão')
-                if e.seq < self._confirmado:
-                    raise ValueError('Recuperação perderia resultados confirmados')
-                for chave, anterior in self._clientes.items():
-                    novo = clientes.get(chave, ResultadoCliente())
-                    if (novo.id_req < anterior.id_req or
-                            (novo.id_req == anterior.id_req and novo != anterior)):
-                        raise ValueError('Recuperação perdeu ou alterou resultado confirmado')
+                self.dados.instalar(e)
                 self._visao, self._quorum = visao, quorum
-                self._seq = self._confirmado = e.seq
-                self._total = e.total_sum
-                self._clientes = clientes
+                self.dados.visao = visao
+                self._seq = e.seq
+                self._topologia_pendente = False
+                self._sincronizando.clear()
+                self._aguardando.clear()
                 self._pendentes.clear()
                 self._por_cliente.clear()
                 self._ativo = True
             self._evento('ativado', epoca=visao.epoca, visao=visao.visao,
-                         replicas=len(visao.replicas), quorum=quorum)
+                         replicas=len(visao.replicas), quorum=quorum if visao.replicas else 0)
 
     def suspender(self):
         with self._ciclo:
@@ -207,16 +182,16 @@ class Frontend:
     def estado(self):
         """Fotografia confirmada local; não substitui reconciliação do cluster."""
         with self._cond:
-            return EstadoRecuperado(self._confirmado, self._total, dict(self._clientes))
+            return self.dados.snapshot()
 
     def receber_descoberta(self, cliente, sessao):
         if not _endereco(cliente) or not isinstance(sessao, UUID):
             return False
         with self._emissao:
             with self._cond:
-                if not self._ativo or not self._visao.replicas:
+                if not self._ativo:
                     return False
-                self._clientes.setdefault((*cliente, sessao), ResultadoCliente())
+                self.dados.registrar(cliente, sessao)
             try:
                 self.transporte.enviar_descoberta(cliente, sessao)
             except OSError as exc:
@@ -231,9 +206,11 @@ class Frontend:
         chave = (*cliente, sessao)
         with self._emissao:
             with self._cond:
-                if not self._ativo or not self._visao.replicas:
+                if not self._ativo:
                     return 'inativo'
-                anterior = self._clientes.get(chave, ResultadoCliente())
+                if self._topologia_pendente:
+                    return 'ocupado'
+                anterior = self.dados.resultado(chave)
                 if id_req <= anterior.id_req:
                     if id_req == anterior.id_req and valor != anterior.valor:
                         return 'conflito'
@@ -244,6 +221,8 @@ class Frontend:
                     p = self._pendentes[self._por_cliente[chave]]
                     return 'pendente' if p.operacao.valor == valor else 'conflito'
                 else:
+                    if not self._visao.replicas:
+                        return 'sem_replicas'
                     if len(self._threads) >= self.config.max_pendentes:
                         return 'ocupado'
                     if self._seq == MASK64:
@@ -284,10 +263,15 @@ class Frontend:
             if not self._ativo:
                 return False
             v = self._visao
-            p = self._pendentes.get(r.seq)
-            if (p is None or (r.epoca, r.visao) != (v.epoca, v.visao)
+            if ((r.epoca, r.visao) != (v.epoca, v.visao)
                     or r.replica not in v.replicas or r.num_reqs != r.seq
-                    or r.replica in p.divergentes):
+                    or not 1 <= r.seq <= self._seq):
+                return False
+            espera = self._aguardando.get(r.replica)
+            if espera is not None and r.seq >= espera[0]:
+                del self._aguardando[r.replica]
+            p = self._pendentes.get(r.seq)
+            if p is None or r.replica in p.divergentes:
                 return False
             voto = (r.num_reqs, r.total_sum)
             anterior = p.respostas.get(r.replica)
@@ -300,36 +284,161 @@ class Frontend:
             return True
 
     def _resultado(self, p):
+        if self._topologia_pendente or not self._visao.replicas:
+            return None
         votos = Counter(p.respostas.values())
         vencedores = [r for r, n in votos.items() if n >= self._quorum]
         return vencedores[0] if len(vencedores) == 1 else None
 
     def solicitar_recuperacao(self, replica, seq):
-        """Lacunas fora das pendências exigem MSG_UPDATE e metadados de sessão."""
+        """Atalho local; o receptor de rede usa receber_nack com época/visão."""
+        with self._cond:
+            if not self._ativo:
+                return False
+            v = self._visao
+        return self.receber_nack(replica, seq, v.epoca, v.visao)
+
+    def receber_nack(self, replica, seq, epoca, visao):
+        """Envia tabela completa do prefixo confirmado; pendências são reenviadas."""
         with self._emissao:
             with self._cond:
                 if (not self._ativo or replica not in self._visao.replicas
-                        or not _inteiro(seq) or seq > self._confirmado):
+                        or (epoca, visao) != (self._visao.epoca, self._visao.visao)
+                        or not _inteiro(seq) or seq > self.dados.num_reqs):
                     return False
-            self.transporte.solicitar_recuperacao(replica, seq)
+                atual, estado = self._visao, self.dados.snapshot()
+                # O NACK prova atividade, mas não conta como voto. A réplica
+                # recebe um novo prazo para instalar o estado e responder.
+                espera = self._aguardando.get(replica)
+                if espera is not None:
+                    self._aguardando[replica] = (espera[0], self.relogio())
+            try:
+                self.transporte.enviar_estado(replica, atual, estado)
+            except OSError as exc:
+                self._evento('erro_envio', replica=replica, erro=str(exc))
+                return False
             return True
 
     def informar_membro(self, evento, replica):
-        if evento not in ('falha', 'ingresso', 'retorno'):
+        """O ingresso requer confirmação de sincronização antes de votar."""
+        if evento in ('ingresso', 'retorno'):
+            return self.preparar_replica(replica)
+        if evento != 'falha':
             raise ValueError('Evento de membro desconhecido')
-        self._evento(evento, replica=replica)
+        with self._emissao:
+            with self._cond:
+                if not self._ativo or replica not in self._visao.replicas:
+                    return False
+                membros = self._visao.replicas - {replica}
+            self._alterar_membros(membros)
+            self._evento('falha', replica=replica)
+            return True
+
+    def _alterar_membros(self, membros):
+        # Chamado sob a barreira de emissão. Mantém seq/ID/valor, mas pede
+        # novos votos da revisão atual; respostas antigas não completam pedidos.
+        with self._cond:
+            nova = replace(self._visao, visao=self._visao.visao + 1, replicas=membros)
+            quorum = self.config.quorum(len(nova.replicas))
+            if type(quorum) is not int or not 1 <= quorum <= max(1, len(nova.replicas)):
+                raise ValueError('Quórum inválido')
+            self._visao = self.dados.visao = nova
+            self._quorum = quorum
+            self._sincronizando.clear()
+            self._aguardando.clear()
+            self._topologia_pendente = True
+            for p in self._pendentes.values():
+                p.operacao = replace(p.operacao, visao=nova.visao)
+                p.respostas.clear()
+                p.divergentes.clear()
+            self._cond.notify_all()
+        self._publicar_topologia()
+        self._evento('membros', replicas=sorted(nova.replicas), visao=nova.visao,
+                     quorum=quorum if nova.replicas else 0)
+
+    def _publicar_topologia(self):
+        if not self._topologia_pendente:
+            return True
+        try:
+            self.transporte.propagar_topologia(self._visao)
+        except OSError as exc:
+            self._evento('erro_envio', erro=str(exc))
+            return False
+        with self._cond:
+            self._topologia_pendente = False
+            self._cond.notify_all()
+        return True
+
+    def verificar_timeouts(self):
+        """Chamado pelos trabalhadores e pelo loop principal a cada timeout.
+
+        Premissa acordada: comunicação sem perdas entre servidores. Ausência
+        de resposta após timeout_rm retira o RM, sem iniciar eleição do FE.
+        """
+        with self._emissao:
+            with self._cond:
+                if not self._ativo:
+                    return frozenset()
+            if not self._publicar_topologia():
+                return frozenset()
+            with self._cond:
+                agora = self.relogio()
+                ausentes = {r for r, (_, inicio) in self._aguardando.items()
+                            if agora - inicio >= self.config.timeout_rm}
+                membros = self._visao.replicas - ausentes
+            if ausentes:
+                self._alterar_membros(membros)
+                for replica in sorted(ausentes):
+                    self._evento('falha', replica=replica)
+            return frozenset(ausentes)
+
+    def preparar_replica(self, replica):
+        with self._emissao:
+            with self._cond:
+                if (not self._ativo or not _inteiro(replica)
+                        or replica in self.dados.membros()):
+                    return False
+                v, e = self._visao, self.dados.snapshot()
+                self._sincronizando[replica] = (v.epoca, v.visao, e.seq)
+            try:
+                self.transporte.enviar_estado(replica, v, e)
+            except OSError as exc:
+                self._evento('erro_envio', replica=replica, erro=str(exc))
+                return False
+            return True
+
+    def confirmar_sincronizacao(self, replica, epoca, visao, seq):
+        with self._emissao:
+            with self._cond:
+                if (not self._ativo or self._sincronizando.get(replica) != (epoca, visao, seq)
+                        or (epoca, visao) != (self._visao.epoca, self._visao.visao)):
+                    return False
+                atualizado = seq == self.dados.num_reqs
+                membros = self._visao.replicas | {replica}
+            if not atualizado:
+                self.preparar_replica(replica)
+                return False
+            self._alterar_membros(membros)
+            self._evento('ingresso', replica=replica)
+            return True
 
     def _executar(self, p):
-        op = p.operacao
         prazo = self.relogio()
         try:
+            op = p.operacao
             self._evento('recebida', seq=op.seq, cliente=op.cliente, id_req=op.id_req)
             while True:
+                self.verificar_timeouts()
                 with self._cond:
                     if not self._ativo:
                         return
-                    pronto = self._resultado(p) is not None and op.seq == self._confirmado + 1
+                    op = p.operacao
+                    pronto = self._resultado(p) is not None and op.seq == self.dados.num_reqs + 1
                     restante = prazo - self.relogio()
+                    if self._aguardando:
+                        limite = min(inicio + self.config.timeout_rm
+                                     for _, inicio in self._aguardando.values())
+                        restante = min(restante, limite - self.relogio())
                     if not pronto and restante > 0:
                         self._cond.wait(restante)
                         continue
@@ -337,12 +446,12 @@ class Frontend:
                     with self._cond:
                         if not self._ativo:
                             return
+                        op = p.operacao
                         voto = self._resultado(p)
-                        confirmar = voto is not None and op.seq == self._confirmado + 1
+                        confirmar = voto is not None and op.seq == self.dados.num_reqs + 1
                         if confirmar:
                             resultado = ResultadoCliente(op.id_req, op.valor, *voto)
-                            self._clientes[op.chave] = resultado
-                            self._confirmado, self._total = voto
+                            self.dados.confirmar(op.chave, resultado)
                             del self._pendentes[op.seq]
                             del self._por_cliente[op.chave]
                             self._cond.notify_all()
@@ -352,10 +461,15 @@ class Frontend:
                         self.ui.requisicao(time.time(), op.cliente[0], 0, op.id_req,
                                            op.valor, resultado.num_reqs, resultado.total_sum)
                         return
-                    try:
-                        self.transporte.enviar_operacao(op)
-                    except OSError as exc:
-                        self._evento('erro_envio', seq=op.seq, erro=str(exc))
+                    if not self._topologia_pendente and self._visao.replicas:
+                        with self._cond:
+                            for replica in self._visao.replicas:
+                                if replica not in p.respostas and replica not in p.divergentes:
+                                    self._aguardando.setdefault(replica, (op.seq, self.relogio()))
+                        try:
+                            self.transporte.enviar_operacao(op)
+                        except OSError as exc:
+                            self._evento('erro_envio', seq=op.seq, erro=str(exc))
                     prazo = self.relogio() + self.config.retransmissao
         except Exception as exc:
             # Uma falha de programação/adaptador não pode deixar um buraco de

@@ -24,7 +24,8 @@ class ServidorTeste:
         self.parar = threading.Event()
         self.recebida = threading.Event()
         self.erros = []
-        transporte = TransporteFrontendUDP(self.sock, self.operacao, lambda *args: None)
+        transporte = TransporteFrontendUDP(self.sock, self.operacao, lambda *args: None,
+                                          lambda *args: None)
         self.replicas = replicas
         self.perder_operacao = perder_operacao
         self.fe = Frontend(transporte, Mock(), ConfigFrontend(retransmissao=0.02))
