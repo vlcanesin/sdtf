@@ -3,7 +3,6 @@
 # Uso: python3 cliente.py <porta> [endereco_de_descoberta] [--show_logs]
 
 import argparse
-import os
 import queue
 import socket
 import sys
@@ -15,9 +14,10 @@ from src.descoberta import descobrir_servidor
 from src.interface import InterfaceCliente
 from src.processamento import ProcessamentoCliente
 import src.protocolo as P
+from src.config import parametros_cliente
 
-# Define o tempo limite de espera em segundos (padrão: 10 ms).
-TIMEOUT = float(os.environ.get('SD_TIMEOUT_MS', '50')) / 1000.0
+# Define o tempo limite de espera em segundos (padrão: 50 ms).
+TIMEOUT, MAX_TIMEOUTS = parametros_cliente()
 
 
 def interpretar_argumentos():
@@ -128,7 +128,11 @@ def main():
         # ---- Fase de processamento ----
 
         # Inicializa o envio de números e o tratamento das respostas.
-        proc = ProcessamentoCliente(sock, servidor, ui, sessao, TIMEOUT)
+        proc = ProcessamentoCliente(
+            sock, servidor, ui, sessao, TIMEOUT,
+            redescobrir=lambda: descobrir_servidor(sock, args.porta, sessao, args.destino),
+            max_timeouts=MAX_TIMEOUTS,
+        )
 
         # Cria uma fila limitada para armazenar os números digitados.
         fila = queue.Queue(maxsize=10000)

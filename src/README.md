@@ -1,5 +1,8 @@
 # Serviço Distribuído de Soma sobre UDP
 
+O servidor executável descrito neste documento continua sendo o da Parte 1
+até a integração do cluster da Parte 2.
+
 **INF01085 -- Trabalho Prático, Parte 1**
 
 Implementação de um serviço distribuído de soma utilizando Python 3 e
@@ -179,12 +182,18 @@ servidores que iniciam.
 
 ## 4. Variáveis de ambiente
 
-As variáveis abaixo são opcionais e permitem configurar o comportamento
-do cliente e dos testes.
+O cliente e o frontend leem `src/.env` por meio de `config.py`, sem dependências
+externas. Valores exportados no ambiente têm precedência. Os comentários do
+arquivo explicam a finalidade de cada parâmetro; as demais partes do cluster
+ainda precisam conectar sua configuração a essa leitura.
 
 | Variável | Função | Padrão |
 |---|---|---|
-| `SD_TIMEOUT_MS` | Define o tempo de espera do cliente por uma resposta, em milissegundos. Após o timeout, a requisição é reenviada. | `10` |          
+| `SD_TIMEOUT_MS` | Define o tempo de espera do cliente por uma resposta, em milissegundos. Após o timeout, a requisição é reenviada. | `50` |
+| `SD_K_REDISCOVERY` | Define quantos timeouts consecutivos provocam nova descoberta, preservando sessão e pedido pendente. | `3` |
+| `SD_FE_MAX_PENDENTES` | Limita os pedidos simultâneos admitidos pelo frontend. | `64` |
+| `SD_RETRANSMISSAO_S` | Intervalo de reenvio de operações às réplicas, em segundos. | `0.2` |
+| `SD_TIMEOUT_RM_S` | Prazo para resposta de RM antes de removê-lo da lista ativa, em segundos. | `1.5` |
 | `SD_LOSS` | Define a fração de pacotes descartados artificialmente durante o envio, para testar a tolerância a perdas. | `0` |
 
 **Configurar um timeout de 50 milissegundos** (exemplo para
@@ -366,7 +375,7 @@ ciclo stop-and-wait:
    atrasada de uma requisição anterior), registra o evento e continua
    esperando.
 
-O timeout padrão é de 10 ms e pode ser alterado por `SD_TIMEOUT_MS`.
+O timeout padrão é de 50 ms e pode ser alterado por `SD_TIMEOUT_MS`.
 Aguardar o ACK antes de enviar o próximo número mantém no máximo uma
 requisição pendente por cliente, o que simplifica a verificação da ordem no
 servidor, que só precisa guardar o último ID processado de cada sessão.
@@ -827,3 +836,88 @@ cliente. Nesta implementação, a interface exibe `TIMEOUT!! resending`,
 acompanhada do endereço do servidor, do ID da requisição e do valor
 reenviado. Esse formato pode ser ajustado em `interface.py`, caso seja
 necessário seguir um padrão específico exigido pelo trabalho.
+
+## 7. Frontend da Parte 2
+
+O frontend recebe pedidos, atribui uma sequência global e confirma o resultado
+quando a maioria dos RMs ativos responde com a mesma contagem e soma. Uma
+thread trata cada pedido novo admitido. Retransmissões preservam sessão, ID e
+sequência; há um limite de operações simultâneas para controlar os recursos.
+
+### 7.1. Estado compartilhado
+
+`EstadoServidor` e `EntradaCliente` ficam em `estado.py` e continuam disponíveis
+por importação de `processamento.py`, preservando a Parte 1. O servidor cria uma
+instância e fornece `estado=estado` ao construtor de `Frontend`. O serviço RM
+deve receber essa mesma instância quando o nó trocar de papel, após a suspensão
+do serviço anterior. O lock é reentrante e também protege a condição do FE.
+
+`estado.servidores_ativos` retorna um conjunto imutável com o FE e os RMs da
+visão atual. Os IDs são inteiros derivados do IP. Essa informação está disponível
+para o ACK da descoberta entre servidores que será integrado pelo grupo;
+o formato da descoberta dos clientes não mudou.
+
+`snapshot()` copia sequência, soma global e o último resultado por
+`(IP, porta, UUID)`. A cópia é imutável e não guarda histórico de operações.
+`instalar(snapshot)` valida a tabela completa e impede retrocesso dos resultados
+já confirmados. A instalação deve ocorrer antes de ativar o serviço; o receptor
+de rede deve verificar a origem, a versão e a completude da transferência.
+
+### 7.2. Membros e recuperação
+
+O FE controla a lista ativa. Após enviar uma operação, aguarda cada RM por
+`SD_TIMEOUT_RM_S`. Reenvios não renovam esse prazo. O detector assume a premissa
+combinada pelo grupo de comunicação sem perdas entre servidores. Sem operações
+enviadas, ele não testa atividade; o controle do nó pode encaminhar uma falha
+detectada por outro mecanismo.
+
+Ao remover um RM, o FE mantém seu papel, recalcula a maioria e propaga a nova
+visão. Os pedidos pendentes preservam sequência, sessão, ID e valor, mas são
+reenviados com a nova revisão e precisam receber novos votos. O RM deve devolver
+o resultado já calculado ao receber uma operação repetida nessa revisão, sem
+somá-la novamente. Respostas de revisões anteriores são ignoradas.
+
+Para ingresso ou retorno, o FE envia o estado atual e aguarda confirmação de
+instalação antes de incluir a réplica nas votações. Se novas operações foram
+confirmadas nesse intervalo, envia um estado atualizado. Um NACK de RM ativo
+também provoca envio da tabela completa; operações ainda pendentes continuam
+sendo retransmitidas. `seq` no NACK é a última sequência aplicada pela réplica.
+
+Sem RMs, o FE permanece ativo e responde à descoberta. Pode repetir ACKs já
+confirmados, mas não admite novas somas. Pedidos em andamento aguardam réplicas;
+o frontend não calcula um resultado local como substituto da replicação.
+
+### 7.3. Ligação ao servidor e transporte
+
+O loop de `servidor.py` elege o papel pela FSM e encaminha cada mensagem ao
+serviço correspondente. Os métodos de recepção do FE não aguardam quórum.
+Deve haver um único receptor por socket, sem outro consumidor descartando dados.
+
+| Chamada | Uso pelo coordenador/receptor |
+|---|---|
+| `ativar(visao, estado_recuperado=None)` | Libera o FE após eleição e recuperação. Sem snapshot explícito, usa o estado compartilhado. |
+| `suspender()` | Interrompe o serviço anterior e aguarda suas threads antes da troca de papel. |
+| `receber_requisicao(cliente, sessao, id_req, valor)` | Admite um pedido decodificado. |
+| `receber_resposta(resposta)` | Recebe voto de RM com origem validada. |
+| `verificar_timeouts()` | Executa a manutenção no timeout do loop principal, inclusive após todos os pedidos concluírem. |
+| `informar_membro('falha', replica)` | Remove RM cuja falha já foi detectada pelo nó. |
+| `preparar_replica(replica)` | Inicia a sincronização para ingresso/retorno. |
+| `confirmar_sincronizacao(replica, epoca, visao, seq)` | Recebe confirmação do estado instalado antes de admitir o RM. |
+| `receber_nack(replica, seq, epoca, visao)` | Envia o prefixo confirmado completo, com deduplicação. |
+
+`TransporteFrontendUDP(socket_clientes, enviar_operacao, enviar_estado,
+propagar_topologia)` mantém o protocolo externo existente. Os três callbacks
+pertencem ao canal do cluster, ainda a integrar com os colegas. Recebem,
+respectivamente, `operacao`, `(replica, visao, snapshot)` e `visao`. Devem retornar
+rapidamente, sem chamar transições de papel ou mudanças de membros de forma
+reentrante. O transporte deve entregar a topologia para todos os nós ativos,
+incluindo o novo membro, e preservar a identificação da revisão nas mensagens.
+Uma falha local ao propagá-la bloqueia novas admissões e confirmações até o reenvio.
+
+### 7.4. Validação e pendências
+
+Na raiz, `python3 src/teste_cluster.py --udp` executa testes de sessões, cliente,
+estado compartilhado, membros, recuperação e UDP em loopback. Réplicas e mudanças
+de papel são simuladas. Ainda faltam a ligação à FSM real, o codec do canal interno,
+a descoberta de servidores, a transferência de estado em rede e os testes de
+multicast/eleição no Linux. `servidor.py` continua executando a Parte 1.

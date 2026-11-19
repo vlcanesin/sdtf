@@ -191,8 +191,19 @@ class InterfaceCliente(_Escritor):
             f'(waiting id_req {id_esperado})'
         )
 
+    def novo_frontend(self, anterior, novo):
+        self.emit(time.time(), f'NOVO_FE anterior={anterior} atual={novo}')
+
     def erro(self, texto):
         """Exibe uma mensagem de erro na interface do cliente."""
 
         # Enfileira o erro para exibição no terminal.
         self.emit(time.time(), f'ERROR {texto}')
+
+
+class InterfaceFE(InterfaceServidor):
+    """Eventos obrigatórios do frontend, independentes dos logs de debug."""
+
+    def evento(self, nome, **dados):
+        campos = ' '.join(f'{chave}={valor}' for chave, valor in dados.items())
+        self.emit(time.time(), f'FE {nome} {campos}'.rstrip())

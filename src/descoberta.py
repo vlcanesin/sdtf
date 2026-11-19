@@ -67,7 +67,7 @@ def descobrir_servidor(sock, porta, sessao, destino='255.255.255.255', intervalo
             # Aguarda uma resposta do servidor.
             data, addr = sock.recvfrom(64)
             log(f"Datagrama recebido de {addr}: {len(data)} byte(s)")
-        except socket.timeout:
+        except (socket.timeout, ConnectionResetError, ConnectionRefusedError):
             # Reinicia o ciclo quando o tempo de espera termina.
             log(f"Tentativa {tentativa}: timeout aguardando DESCOBERTA_ACK; iniciando nova tentativa")
             continue
