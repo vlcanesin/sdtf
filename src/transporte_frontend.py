@@ -11,12 +11,13 @@ Exemplo de instância TransporteFrontendUDP:
         enviar_estado_unicast(sock_cluster, endereco_ipv4(porta_cluster)),
         propagar_por_multicast(sock_cluster, ('224.0.0.1', porta_cluster))
     )
-    descoberta_fe = DescobertaFrontend(frontend, sock_cluster)
+    descoberta_fe = DescobertaFrontend(frontend)
 
 """
 import ipaddress
 
 import src.protocolo as P
+from src.utils import log
 
 
 class TransporteFrontendUDP:
@@ -57,7 +58,8 @@ def propagar_por_multicast(sock, destino):
     Levanta OSError em falha; o Frontend mantém _topologia_pendente e
     tenta de novo em verificar_timeouts().
     """
-    def propagar(visao):
+    def propagar(visao, *args):
+        log(f"descoberta_fe_ack enviado a {destino}")
         sock.sendto(P.pack_descoberta_fe_ack(visao), destino)
     return propagar
 

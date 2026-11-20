@@ -10,12 +10,14 @@ descoberta.py - Subserviço de Descoberta.
 """
 
 import socket
+import select
+import time
 
 import src.protocolo as P
 from src.utils import log, calcula_id_servidor
 
-from estado import EstadoRecuperado, ResultadoCliente
-from frontend import VisaoCluster
+from src.estado import EstadoRecuperado, ResultadoCliente
+from src.frontend import VisaoCluster
 
 
 class DescobertaServidor:
@@ -82,26 +84,11 @@ class DescobertaFrontend:
     datagrama como endereço do FE.
     """
 
-    def __init__(self, frontend, sock):
+    def __init__(self, frontend):
         self.frontend = frontend
-        self._enviar = sock.sendto   # sem perdas simuladas entre servidores
 
     def tratar(self, addr):
-        visao = self.frontend.visao_atual()
-        if visao is None:
-            return False                       # FE suspenso: não responde
-
         replica = calcula_id_servidor(addr[0])
-        log(f"DESCOBERTA_FE do servidor {addr} (id={replica})")
-
-        try:
-            self._enviar(P.pack_descoberta_fe_ack(visao), addr)
-        except OSError as exc:
-            log(f"Erro ao responder DESCOBERTA_FE: {exc}", prefix="WARNG")
-            return False
-
-        # A visão só muda quando o RM confirmar a sincronização. Aqui o FE
-        # apenas envia o estado (preparar_replica -> enviar_estado).
         return self.frontend.informar_membro('ingresso', replica)
 
 
@@ -137,43 +124,50 @@ def aplicar_estado(estado_local, msg):
     return (epoca, visao, estado_local.num_reqs)
 
 
-def descobrir_frontend(sock, porta, estado, destino='224.0.0.1', intervalo=1.0):
-    """Envia DESCOBERTA_FE até receber e instalar a visão.
+def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
+                       intervalo=1.0, ao_sincronizar=None):
+    """socks: sockets de recepção (ex.: [sock_uc, sock_cl]).
+    enviar_de: socket usado para enviar o DESCOBERTA_FE (sock_uc).
+    Não altera o modo (bloqueante/timeout) de nenhum socket."""
 
-    Devolve o endereço (ip, porta) do FE. O estado completo chega depois,
-    pelo ouvinte do cluster.
-    """
-
-    send = P.make_sender(sock)
+    send = P.make_sender(enviar_de)
     pkt = P.pack_descoberta_fe()
-    sock.settimeout(intervalo)
 
     tentativa = 0
-    log(f"Iniciando descoberta FE: destino={destino}:{porta}, timeout={intervalo}s")
-
+    tem_estado = tem_topologia = False
+    fe = None
     while True:
         tentativa += 1
         try:
             log(f"Tentativa {tentativa}: enviando DESCOBERTA_FE para {destino}:{porta}")
             send(pkt, (destino, porta))
         except OSError as exc:
-            log(f"Erro ao enviar DESCOBERTA_FE para {destino}:{porta}: {exc}", prefix="WARNG")
+            log(f"Erro ao enviar DESCOBERTA_FE: {exc}", prefix="WARNG")
 
-        try:
-            data, addr = sock.recvfrom(65535)
-            log(f"Datagrama recebido de {addr}: {len(data)} byte(s)")
-        except (socket.timeout, ConnectionResetError, ConnectionRefusedError):
-            log(f"Tentativa {tentativa}: timeout aguardando DESCOBERTA_FE_ACK; nova tentativa")
-            continue
+        prazo = time.monotonic() + intervalo
+        while (restante := prazo - time.monotonic()) > 0:
+            prontos, _, _ = select.select(socks, [], [], restante)
+            for s in prontos:
+                try:
+                    data, addr = s.recvfrom(65535)   # não bloqueia: select garantiu dados
+                except (ConnectionResetError, ConnectionRefusedError):
+                    continue
+                msg = P.unpack(data)
+                if not msg:
+                    continue
+                if not tem_estado and msg[0] == P.MSG_ESTADO:
+                    conf = aplicar_estado(estado, msg)
+                    if conf:
+                        tem_estado = True
+                        if ao_sincronizar:
+                            ao_sincronizar(conf, addr)
+                elif not tem_topologia and (msg[0] == P.MSG_DESCOBERTA_FE_ACK
+                        and aplicar_topologia(estado, msg, addr)):
+                    log(f"Frontend encontrado em {addr}")
+                    tem_topologia, fe = (True, addr)
 
-        msg = P.unpack(data)
-
-        if (msg and msg[0] == P.MSG_DESCOBERTA_FE_ACK
-                and aplicar_topologia(estado, msg, addr)):
-            log(f"Frontend encontrado em {addr}")
-            return addr
-
-        log(f"Resposta de descoberta descartada: origem={addr}, mensagem={msg}", prefix="WARNG")
+                if tem_estado and tem_topologia:
+                    return fe
 
 
 def ouvir_cluster(sock, estado, parar, ao_sincronizar=None):

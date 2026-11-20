@@ -260,10 +260,12 @@ class EstadoServidor:
         with self.lock:
             atual = self.visao
             if atual is not None and (nova.epoca, nova.visao) < (atual.epoca, atual.visao):
+                log(f"Visão não instalada: ({nova.epoca}, {nova.visao}) < ({atual.epoca}, {atual.visao})")
                 return False
             self.visao = nova
             if origem is not None:
                 self.endereco_fe = origem
+            log(f"Nova visão instalada com sucesso: visao={self.visao}, fe={self.endereco_fe}") 
             return True
 
     def instalar_estado(self, chave_visao, estado):
