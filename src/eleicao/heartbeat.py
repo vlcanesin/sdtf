@@ -108,14 +108,14 @@ class Heartbeat:
                 proximo = prox_envio
 
             elif estado == FSMEleicao.Estado.RM:
-                proximo = self.ultimo_vivo + self.limite
-                timeout = max(0.001, proximo - agora)
-                self.sock.settimeout(timeout)
-
                 while True:
+                    restante = self.ultimo_vivo + self.limite - time.monotonic()
+                    log(f"restante = {restante}")
+                    if restante <= 0:
+                        break
+                    self.sock.settimeout(restante)
                     try:
                         data, addr = self.sock.recvfrom(self.TAM_RECV)
                     except socket.timeout:
                         break
-                    # Estado lido a cada mensagem
                     self._trata(self.fsm.estado, data, addr, time.monotonic())

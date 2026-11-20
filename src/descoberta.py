@@ -125,7 +125,7 @@ def aplicar_estado(estado_local, msg):
 
 
 def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
-                       intervalo=1.0, ao_sincronizar=None):
+                       intervalo=1.0, ao_sincronizar=None, desistir=None):
     """socks: sockets de recepção (ex.: [sock_uc, sock_cl]).
     enviar_de: socket usado para enviar o DESCOBERTA_FE (sock_uc).
     Não altera o modo (bloqueante/timeout) de nenhum socket."""
@@ -137,6 +137,9 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
     tem_estado = tem_topologia = False
     fe = None
     while True:
+        if desistir and desistir():
+            log("Descoberta interrompida")
+            return None
         tentativa += 1
         try:
             log(f"Tentativa {tentativa}: enviando DESCOBERTA_FE para {destino}:{porta}")
@@ -146,6 +149,9 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
 
         prazo = time.monotonic() + intervalo
         while (restante := prazo - time.monotonic()) > 0:
+            if desistir and desistir():
+                log("Descoberta interrompida")
+                return None
             prontos, _, _ = select.select(socks, [], [], restante)
             for s in prontos:
                 try:
