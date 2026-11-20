@@ -77,6 +77,17 @@ class EstadoServidor:
         self.endereco_fe = None   # (ip, porta) do FE, aprendido pela origem do datagrama
         self._servidores = {}
 
+    def __str__(self):
+        with self.lock:
+            v = self.visao
+            visao = (f"(época={v.epoca}, visão={v.visao}, fe={v.frontend}, "
+                     f"réplicas={sorted(v.replicas)})") if v else "None"
+            servidores = {s: ("ativo" if a else "descoberto")
+                          for s, a in sorted(self._servidores.items())}
+            return (f"EstadoServidor(num_reqs={self.num_reqs}, total_sum={self.total_sum}, "
+                    f"clientes={len(self.clientes)}, visao={visao}, "
+                    f"endereco_fe={self.endereco_fe}, servidores={servidores})")
+
     def registrar(self, addr, sessao):
         """Registra uma sessão sem reiniciar seu estado se ela já existir."""
 
@@ -194,8 +205,10 @@ class EstadoServidor:
                     if visao != self.visao or tabela != self._servidores:
                         raise ValueError('Topologias diferentes na mesma versão')
                     return False
-            if not self._servidores.keys() <= tabela.keys():
-                raise ValueError('Tabela perdeu servidores conhecidos')
+#            if not self._servidores.keys() <= tabela.keys():
+#                raise ValueError('Tabela perdeu servidores conhecidos')
+            for s in self._servidores.keys() - tabela.keys():
+                tabela[s] = False
             self._servidores = tabela
             self.visao = visao
             return True

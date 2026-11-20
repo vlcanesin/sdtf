@@ -114,7 +114,7 @@ def papel_frontend(args, sock_cl, sock_uc, estado, fsm=None):
     descoberta_fe = DescobertaFrontend(frontend)
 
     def receptor():
-        sock_cl.settimeout(1.0)
+        sock_cl.settimeout(0.1)
         while not papel.parar.is_set():
             try:
                 data, addr = sock_cl.recvfrom(65535)
@@ -139,6 +139,7 @@ def papel_eleicao(args, sock_cl, sock_uc, estado, fsm):
 
     def rodar():
         log(f"[ELEICAO] iniciada (estado={fsm.estado!r}); ainda não implementada")
+        log(f"estado dump: {estado}")
         while not papel.parar.wait(0.1):
             pass
 

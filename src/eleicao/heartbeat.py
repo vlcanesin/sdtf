@@ -110,7 +110,6 @@ class Heartbeat:
             elif estado == FSMEleicao.Estado.RM:
                 while True:
                     restante = self.ultimo_vivo + self.limite - time.monotonic()
-                    log(f"restante = {restante}")
                     if restante <= 0:
                         break
                     self.sock.settimeout(restante)

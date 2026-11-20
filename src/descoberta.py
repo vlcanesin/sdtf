@@ -125,13 +125,16 @@ def aplicar_estado(estado_local, msg):
 
 
 def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
-                       intervalo=1.0, ao_sincronizar=None, desistir=None):
+                       intervalo=0.3, ao_sincronizar=None, desistir=None):
     """socks: sockets de recepção (ex.: [sock_uc, sock_cl]).
     enviar_de: socket usado para enviar o DESCOBERTA_FE (sock_uc).
     Não altera o modo (bloqueante/timeout) de nenhum socket."""
 
     send = P.make_sender(enviar_de)
     pkt = P.pack_descoberta_fe()
+
+    meu_id = calcula_id_servidor(enviar_de.getsockname()[0])
+    estado.registrar_servidor(meu_id)
 
     tentativa = 0
     tem_estado = tem_topologia = False
@@ -161,7 +164,20 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
                 msg = P.unpack(data)
                 if not msg:
                     continue
-                if not tem_estado and msg[0] == P.MSG_ESTADO:
+
+                # Identificação de mensagens de descoberta de outros RMs
+                if msg[0] == P.MSG_DESCOBERTA_FE:
+                    outro = calcula_id_servidor(addr[0])
+                    if outro != meu_id:
+                        estado.registrar_servidor(outro)
+                        enviar_de.sendto(P.pack_pares(estado.servidores.keys()), addr)
+                        continue
+                if msg[0] == P.MSG_PARES:
+                    for s in msg[1]:
+                        estado.registrar_servidor(s)
+                    continue
+
+                elif not tem_estado and msg[0] == P.MSG_ESTADO:
                     conf = aplicar_estado(estado, msg)
                     if conf:
                         tem_estado = True

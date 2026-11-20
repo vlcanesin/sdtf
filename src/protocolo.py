@@ -15,6 +15,7 @@ Mensagens (binárias, big-endian):
   ESTADO            : [tipo=8][epoca:u64][visao:u64][seq:u64][total_sum:u64][m:u32]
                       m * [ip:4s][porta:u16][sessao:16s][id_req:u64][valor:u64]
                           [num_reqs:u64][total_sum:u64]                (unicast, FE -> RM)
+  PARES             : [tipo=9][n:u32][ids:u32 * n]                    (unicast, RM -> RM, sem FE)
 
 A sessão é um objeto UUID no código e ocupa 16 bytes no pacote (UUID.bytes).
 
@@ -46,6 +47,7 @@ Mensagem = global_enum(
         "MSG_DESCOBERTA_FE",
         "MSG_DESCOBERTA_FE_ACK",
         "MSG_ESTADO",
+        "MSG_PARES"
     ], start=1)
 )
 
@@ -61,6 +63,7 @@ Mensagem = global_enum(
     MSG_DESCOBERTA_FE,
     MSG_DESCOBERTA_FE_ACK,
     MSG_ESTADO,
+    MSG_PARES
 ) = Mensagem
 
 # Máscara para limitar valores ao intervalo de um inteiro sem sinal de 64 bits.
@@ -79,6 +82,7 @@ _DESCOBERTA_FE = struct.Struct('!B')
 _TOPOLOGIA = struct.Struct('!BQQI')
 _ESTADO_CAB = struct.Struct('!BQQQQI')
 _CLIENTE = struct.Struct('!4sH16sQQQQ')
+_PARES_CAB = struct.Struct('!BI')   # tipo, n
 
 
 def pack_descoberta(sessao):
@@ -142,6 +146,19 @@ def pack_estado(visao, estado):
     return data
 
 
+def pack_pares(ids):
+    """Serializa um conjunto de IDs de servidores (IPv4 como u32).
+
+    Levanta OSError se não couber em um datagrama.
+    """
+
+    ids = sorted(ids)
+    data = _PARES_CAB.pack(MSG_PARES, len(ids)) + struct.pack(f"!{len(ids)}I", *ids)
+    if len(data) > MAX_DATAGRAMA:
+        raise OSError(f"Lista de {len(ids)} pares excede um datagrama UDP")
+    return data
+
+
 def _unpack_com_sessao(formato, data):
     """Reconstrói o UUID completo, mantendo o mesmo tipo usado pelo cliente."""
     tipo, sessao, *campos = formato.unpack(data)
@@ -170,6 +187,16 @@ def _unpack_estado(data):
         off += _CLIENTE.size
         clientes[(socket.inet_ntoa(ip), porta, UUID(bytes=sessao))] = tuple(r)
     return (MSG_ESTADO, epoca, visao, seq, soma, clientes)
+
+
+def _unpack_pares(data):
+    if len(data) < _PARES_CAB.size:
+        return None
+    _, n = _PARES_CAB.unpack_from(data)
+    if len(data) != _PARES_CAB.size + 4 * n:
+        return None
+    ids = struct.unpack_from(f"!{n}I", data, _PARES_CAB.size)
+    return (MSG_PARES, frozenset(ids))
 
 
 def unpack(data):
@@ -209,6 +236,10 @@ def unpack(data):
     if t == MSG_ESTADO:
         log("Unpack estado")
         return _unpack_estado(data)
+
+    if t == MSG_PARES:
+        log("Unpack pares")
+        return _unpack_pares(data)
 
     # Rejeita mensagens com tipo desconhecido ou tamanho incorreto.
     log("Mensagem inválida")
