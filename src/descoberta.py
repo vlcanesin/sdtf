@@ -7,6 +7,11 @@ descoberta.py - Subserviço de Descoberta.
   * FE (passivo): ao receber DESCOBERTA_FE, responde ao RM com a visão e
     inicia o ingresso dele (envio do estado).
   * RM (ativo): envia DESCOBERTA_FE em multicast até receber a visão.
+
+  * Pré-requisitos para a descoberta de um FE (apenas uma das duas alternativas
+    a seguir deve ser verdadeira):
+      - Nenhum servidor está ativo
+      - Exatamente um FE está ativo
 """
 
 import socket
@@ -125,16 +130,13 @@ def aplicar_estado(estado_local, msg):
 
 
 def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
-                       intervalo=0.3, ao_sincronizar=None, desistir=None):
+                       intervalo=0.3, desistir=None):
     """socks: sockets de recepção (ex.: [sock_uc, sock_cl]).
     enviar_de: socket usado para enviar o DESCOBERTA_FE (sock_uc).
     Não altera o modo (bloqueante/timeout) de nenhum socket."""
 
     send = P.make_sender(enviar_de)
     pkt = P.pack_descoberta_fe()
-
-    meu_id = ip_para_id(enviar_de.getsockname()[0])
-    estado.registrar_servidor(meu_id)
 
     tentativa = 0
     tem_estado = tem_topologia = False
@@ -165,25 +167,11 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
                 if not msg:
                     continue
 
-                # Identificação de mensagens de descoberta de outros RMs
-                if msg[0] == P.MSG_DESCOBERTA_FE:
-                    outro = ip_para_id(addr[0])
-                    if outro != meu_id:
-                        estado.registrar_servidor(outro)
-                        enviar_de.sendto(P.pack_pares(estado.servidores.keys()), addr)
-                        continue
-                if msg[0] == P.MSG_PARES:
-                    for s in msg[1]:
-                        estado.registrar_servidor(s)
-                    continue
-
-                elif not tem_estado and msg[0] == P.MSG_ESTADO:
+                if msg[0] == P.MSG_ESTADO:
                     conf = aplicar_estado(estado, msg)
                     if conf:
                         tem_estado = True
-                        if ao_sincronizar:
-                            ao_sincronizar(conf, addr)
-                elif not tem_topologia and (msg[0] == P.MSG_DESCOBERTA_FE_ACK
+                elif (msg[0] == P.MSG_DESCOBERTA_FE_ACK
                         and aplicar_topologia(estado, msg, addr)):
                     log(f"Frontend encontrado em {addr}")
                     tem_topologia, fe = (True, addr)
@@ -192,13 +180,11 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
                     return fe
 
 
-def ouvir_cluster(sock, estado, parar, ao_sincronizar=None):
+def ouvir_cluster(sock, estado, parar):
     """Thread da réplica: mantém visão e estado atualizados.
 
     - DESCOBERTA_FE_ACK (multicast/unicast) -> instala a visão.
-    - ESTADO (unicast) -> instala a tabela e chama
-      ao_sincronizar((epoca, visao, seq), origem), ponto onde o módulo do
-      cluster envia a confirmação ao FE.
+    - ESTADO (unicast) -> instala a tabela
 
     `parar` é um threading.Event.
     """
@@ -218,5 +204,3 @@ def ouvir_cluster(sock, estado, parar, ao_sincronizar=None):
             aplicar_topologia(estado, msg, addr)
         elif msg[0] == P.MSG_ESTADO:
             confirmacao = aplicar_estado(estado, msg)
-            if confirmacao and ao_sincronizar:
-                ao_sincronizar(confirmacao, addr)

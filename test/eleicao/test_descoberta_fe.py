@@ -150,20 +150,16 @@ def papel_eleicao(args, sock_cl, sock_uc, estado, fsm):
 def papel_replica(args, sock_cl, sock_uc, estado, fsm):
     papel = Papel('RM')
 
-    def ao_sincronizar(confirmacao, origem):
-        log(f"[RM] sincronizado {confirmacao}; confirmação ao FE {origem} ainda não implementada")
-
     def rodar():
         fe = descobrir_frontend(
             [sock_uc, sock_cl], args.porta_multicast_cluster, estado, sock_uc,
-            ao_sincronizar=ao_sincronizar,
             desistir=lambda: papel.parar.is_set()
                              or fsm.estado != FSMEleicao.Estado.RM)
         if fe is None:
             return                          # deixou de ser RM durante a descoberta
         log(f"[RM] FE em {fe}; visão={estado.visao}")
         for sock in (sock_uc, sock_cl):
-            papel.iniciar(ouvir_cluster, sock, estado, papel.parar, ao_sincronizar)
+            papel.iniciar(ouvir_cluster, sock, estado, papel.parar)
 
     papel.iniciar(rodar)
     return papel

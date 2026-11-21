@@ -1,11 +1,9 @@
 """
 protocolo.py - Formato das mensagens da aplicação sobre UDP.
 
-Duas camadas de comunicação, cada uma com seu decodificador:
-
-Canal cliente <-> front-end (``unpack``): descoberta, requisições e confirmações.
-Canal intra-cluster (``unpack_cluster``): descoberta do FE, eleição, replicação,
-sincronização e topologia.
+Mensagens do canal cliente <-> front-end (descoberta, requisições e
+confirmações) e do canal intra-cluster (descoberta do FE, eleição, replicação,
+topologia). Todas são decodificadas por ``unpack``.
 
 As mensagens usam campos binários de tamanho fixo e ordem big-endian,
 facilitando o empacotamento e a decodificação.
@@ -17,7 +15,7 @@ Mensagens (binárias, big-endian):
   DESCOBERTA_ACK    : [tipo=2][sessao:uuid16]                         (unicast)
   REQUISICAO        : [tipo=3][sessao:uuid16][id_req:u64][valor:u64]
   ACK               : [tipo=4][sessao:uuid16][id_req:u64][num_reqs:u64][total_sum:u64]
-  NOVO_FE           : [tipo=10][epoca:u64]
+  NOVO_FE           : [tipo=11][epoca:u64]
 
   Canal do cluster
   HB_FE             : [tipo=5][token]
@@ -27,9 +25,7 @@ Mensagens (binárias, big-endian):
   ESTADO            : [tipo=8][epoca:u64][visao:u64][seq:u64][total_sum:u64][m:u32]
                       m * [ip:4s][porta:u16][sessao:16s][id_req:u64][valor:u64]
                           [num_reqs:u64][total_sum:u64]                (unicast, FE -> RM)
-  PARES             : [tipo=9][n:u32][ids:u32 * n]                    (unicast, RM -> RM, sem FE)
-  ANEL / ANEL_ACK / OPERACAO / RESPOSTA / NACK / TOPOLOGIA: ver
-  ``unpack_cluster``.
+  ANEL / ANEL_ACK / OPERACAO / RESPOSTA / NACK / TOPOLOGIA: ver ``unpack``.
 
 A sessão é um objeto UUID no código e ocupa 16 bytes no pacote (UUID.bytes).
 
@@ -64,7 +60,6 @@ Mensagem = global_enum(
         "MSG_DESCOBERTA_FE",
         "MSG_DESCOBERTA_FE_ACK",
         "MSG_ESTADO",
-        "MSG_PARES",
 
         "MSG_ANEL",
         "MSG_ANEL_ACK",
@@ -89,7 +84,6 @@ Mensagem = global_enum(
     MSG_DESCOBERTA_FE,
     MSG_DESCOBERTA_FE_ACK,
     MSG_ESTADO,
-    MSG_PARES,
 
     MSG_ANEL,
     MSG_ANEL_ACK,
@@ -125,7 +119,6 @@ _NOVO_FE = struct.Struct('!BQ')
 _HB = struct.Struct('!B')
 _DESCOBERTA_FE = struct.Struct('!B')
 _DESCOBERTA_FE_ACK = struct.Struct('!BQQI')
-_PARES_CAB = struct.Struct('!BI')   # tipo, n
 _ANEL_CAB = struct.Struct('!BBQIIB')
 _ANEL_ACK = struct.Struct('!BBQII')
 _OPERACAO = struct.Struct('!BQQQ4sH16sQQ')
@@ -141,7 +134,7 @@ MAX_SERVIDORES_TOPOLOGIA = (MAX_DATAGRAMA_CLUSTER - _TOPO_CAB.size) // _TOPO_ENT
 
 
 # ----------------------------------------------------------------------------
-# Canal cliente <-> front-end
+# Empacotamento - canal cliente <-> front-end
 # ----------------------------------------------------------------------------
 
 def pack_descoberta(sessao):
@@ -185,64 +178,8 @@ def eh_novo_fe(data, addr=None):
     return len(data) == _NOVO_FE.size and data[0] == MSG_NOVO_FE
 
 
-def _unpack_com_sessao(formato, data):
-    """Reconstrói o UUID completo, mantendo o mesmo tipo usado pelo cliente."""
-    tipo, sessao, *campos = formato.unpack(data)
-    return (tipo, UUID(bytes=sessao), *campos)
-
-
-def unpack(data):
-    """Decodifica uma mensagem do canal cliente ou retorna None se for inválida.
-    Mensagens do cluster não são aceitas aqui (canais desacoplados): use
-    ``unpack_cluster`` no socket intra-cluster.
-    """
-
-    # Ignora datagramas vazios.
-    if not data:
-        return None
-
-    # Identifica o tipo da mensagem pelo primeiro byte.
-    t = data[0]
-
-    # Decodifica requisições com tamanho válido.
-    if t == MSG_REQUISICAO and len(data) == _REQ.size:
-        msg = _unpack_com_sessao(_REQ, data)
-        if logs_ativos():
-            log(f"MSG_REQUISICAO: {msg}")
-        return msg
-
-    # Decodifica confirmações com tamanho válido.
-    if t == MSG_ACK and len(data) == _ACK.size:
-        msg = _unpack_com_sessao(_ACK, data)
-        if logs_ativos():
-            log(f"MSG_ACK: {msg}")
-        return msg
-
-    # Decodifica descoberta e confirmação de descoberta.
-    if t in (MSG_DESCOBERTA, MSG_DESCOBERTA_ACK) and len(data) == _DESCOBERTA.size:
-        if logs_ativos():
-            log("MSG_DESCOBERTA" if t == MSG_DESCOBERTA else "MSG_DESCOBERTA_ACK")
-        return _unpack_com_sessao(_DESCOBERTA, data)
-
-    # Decodifica o aviso de troca de front-end.
-    if t == MSG_NOVO_FE and len(data) == _NOVO_FE.size:
-        if logs_ativos():
-            log("MSG_NOVO_FE")
-        return _NOVO_FE.unpack(data)
-
-    # Heartbeat é tratado exclusivamente no canal do cluster.
-    if t == MSG_HB_FE:
-        if logs_ativos():
-            log("Unpack heartbeat")
-        return None
-
-    # Rejeita mensagens desconhecidas ou com tamanho incorreto.
-    log("Mensagem inválida")
-    return None
-
-
 # ----------------------------------------------------------------------------
-# Canal do cluster - empacotamento
+# Empacotamento - canal do cluster
 # ----------------------------------------------------------------------------
 
 def pack_hb_fe(token=b''):
@@ -281,19 +218,6 @@ def pack_estado(visao, estado):
                             estado.seq, estado.total_sum, len(estado.clientes)) + corpo
     if len(data) > MAX_DATAGRAMA:
         raise OSError(f"Estado de {len(data)} bytes excede um datagrama UDP")
-    return data
-
-
-def pack_pares(ids):
-    """Serializa um conjunto de IDs de servidores (IPv4 como u32).
-
-    Levanta OSError se não couber em um datagrama.
-    """
-
-    ids = sorted(ids)
-    data = _PARES_CAB.pack(MSG_PARES, len(ids)) + struct.pack(f"!{len(ids)}I", *ids)
-    if len(data) > MAX_DATAGRAMA:
-        raise OSError(f"Lista de {len(ids)} pares excede um datagrama UDP")
     return data
 
 
@@ -362,11 +286,36 @@ def pack_topologia(epoca, visao, frontend, servidores):
 
 
 # ----------------------------------------------------------------------------
-# Canal do cluster - decodificação
+# Decodificação
 # ----------------------------------------------------------------------------
 
-# Cada decodificador valida o tamanho e o conteúdo da mensagem.
-# O primeiro elemento da tupla retornada é sempre o tipo.
+# Cada decodificador valida o tamanho e o conteúdo da mensagem e devolve uma
+# tupla cujo primeiro elemento é o tipo, ou None se a mensagem for inválida.
+
+def _un_com_sessao(formato, data):
+    """Valida o tamanho e reconstrói o UUID da sessão (segundo campo)."""
+    if len(data) != formato.size:
+        return None
+    tipo, sessao, *campos = formato.unpack(data)
+    return (tipo, UUID(bytes=sessao), *campos)
+
+
+def _un_descoberta(data):
+    return _un_com_sessao(_DESCOBERTA, data)
+
+
+def _un_requisicao(data):
+    return _un_com_sessao(_REQ, data)
+
+
+def _un_ack(data):
+    return _un_com_sessao(_ACK, data)
+
+
+def _un_novo_fe(data):
+    return _NOVO_FE.unpack(data) if len(data) == _NOVO_FE.size else None
+
+
 def _un_hb(data):
     return (MSG_HB_FE, bytes(data[1:]))
 
@@ -383,16 +332,6 @@ def _un_descoberta_fe_ack(data):
     n = (len(data) - _DESCOBERTA_FE_ACK.size) // 4
     replicas = struct.unpack_from(f"!{n}I", data, _DESCOBERTA_FE_ACK.size)
     return (MSG_DESCOBERTA_FE_ACK, epoca, visao, frontend, frozenset(replicas))
-
-
-def _un_pares(data):
-    if len(data) < _PARES_CAB.size:
-        return None
-    _, n = _PARES_CAB.unpack_from(data)
-    if len(data) != _PARES_CAB.size + 4 * n:
-        return None
-    ids = struct.unpack_from(f"!{n}I", data, _PARES_CAB.size)
-    return (MSG_PARES, frozenset(ids))
 
 
 def _un_anel(data):
@@ -440,12 +379,12 @@ def _un_estado(data):
     # Valida o tamanho antes de reconstruir as entradas.
     if len(data) != _ESTADO_CAB.size + m * _ESTADO_ENT.size:
         return None
-    entradas = []
+    tabela = {}
     for ip, porta, sessao, id_req, valor, num_reqs, total_sum in _ESTADO_ENT.iter_unpack(
             data[_ESTADO_CAB.size:]):
-        entradas.append((socket.inet_ntoa(ip), porta, UUID(bytes=sessao),
-                         id_req, valor, num_reqs, total_sum))
-    return (tipo, epoca, visao, seq, soma, tuple(entradas))
+        tabela[(socket.inet_ntoa(ip), porta, UUID(bytes=sessao))] = (
+            id_req, valor, num_reqs, total_sum)
+    return (tipo, epoca, visao, seq, soma, tabela)
 
 
 def _un_topologia(data):
@@ -465,52 +404,62 @@ def _un_topologia(data):
 
 
 # Relaciona cada tipo de mensagem ao seu decodificador.
-_DECODIFICADORES_CLUSTER = {
+_DECODIFICADORES = {
+    MSG_DESCOBERTA: _un_descoberta,
+    MSG_DESCOBERTA_ACK: _un_descoberta,
+    MSG_REQUISICAO: _un_requisicao,
+    MSG_ACK: _un_ack,
+    MSG_NOVO_FE: _un_novo_fe,
     MSG_HB_FE: _un_hb,
     MSG_DESCOBERTA_FE: _un_descoberta_fe,
     MSG_DESCOBERTA_FE_ACK: _un_descoberta_fe_ack,
-    MSG_PARES: _un_pares,
+    MSG_ESTADO: _un_estado,
     MSG_ANEL: _un_anel,
     MSG_ANEL_ACK: _un_anel_ack,
     MSG_OPERACAO: _un_operacao,
     MSG_RESPOSTA: _un_resposta,
     MSG_NACK: _un_nack,
-    MSG_ESTADO: _un_estado,
     MSG_TOPOLOGIA: _un_topologia,
 }
 
 
-def unpack_cluster(data):
-    """Decodifica uma mensagem do canal do cluster; None se inválida.
+def unpack(data):
+    """Decodifica qualquer mensagem do protocolo; None se for inválida.
 
     Formatos devolvidos (sempre ``(tipo, ...)``):
+      DESCOBERTA          (tipo, sessao)
+      DESCOBERTA_ACK      (tipo, sessao)
+      REQUISICAO          (tipo, sessao, id_req, valor)
+      ACK                 (tipo, sessao, id_req, num_reqs, total_sum)
+      NOVO_FE             (tipo, epoca)
       HB_FE               (tipo, token)
       DESCOBERTA_FE       (tipo,)
       DESCOBERTA_FE_ACK   (tipo, epoca, visao, frontend, frozenset(replicas))
+      ESTADO              (tipo, epoca, visao, seq, total_sum,
+                           {(ip, porta, sessao): (id_req, valor, num_reqs, total_sum), ...})
       PARES               (tipo, frozenset(ids))
       ANEL                (tipo, fase, epoca, iniciador, lider, ids)
       ANEL_ACK            (tipo, fase, epoca, iniciador, remetente)
       OPERACAO            (tipo, epoca, visao, seq, (ip, porta), sessao, id_req, valor)
       RESPOSTA            (tipo, epoca, visao, seq, replica, num_reqs, total_sum)
       NACK                (tipo, replica, seq, epoca, visao)
-      ESTADO              (tipo, epoca, visao, seq, total_sum,
-                           ((ip, porta, sessao, id_req, valor, num_reqs, total_sum), ...))
       TOPOLOGIA           (tipo, epoca, visao, frontend, ((id, ativo), ...))
     """
 
+    # Ignora datagramas vazios.
     if not data:
         return None
 
     # Seleciona o decodificador pelo identificador da mensagem.
-    decodificar = _DECODIFICADORES_CLUSTER.get(data[0])
+    decodificar = _DECODIFICADORES.get(data[0])
     msg = decodificar(data) if decodificar is not None else None
     if msg is None:
         if logs_ativos():
-            log(f"Mensagem de cluster inválida: tipo={data[0]}, tamanho={len(data)}")
+            log(f"Mensagem inválida: tipo={data[0]}, tamanho={len(data)}")
         return None
     if logs_ativos():
         # Evita logs muito extensos para mensagens com muitas entradas.
-        log(f"Cluster {Mensagem(msg[0]).name}: {str(msg)[:200]}", prefix="TRACE")
+        log(f"{Mensagem(msg[0]).name}: {str(msg)[:200]}", prefix="TRACE")
     return msg
 
 
