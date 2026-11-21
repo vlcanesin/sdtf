@@ -72,10 +72,21 @@ class EstadoServidor:
         # Inicializa a quantidade total de requisições processadas.
         self.num_reqs = 0
 
-        # Inicializa a soma total dos valores recebidos.
-        self.total_sum = 0
+        self.total_sum = 0        # Inicializa a soma total dos valores recebidos.
         self.visao = None
+        self.endereco_fe = None   # (ip, porta) do FE, aprendido pela origem do datagrama
         self._servidores = {}
+
+    def __str__(self):
+        with self.lock:
+            v = self.visao
+            visao = (f"(época={v.epoca}, visão={v.visao}, fe={v.frontend}, "
+                     f"réplicas={sorted(v.replicas)})") if v else "None"
+            servidores = {s: ("ativo" if a else "descoberto")
+                          for s, a in sorted(self._servidores.items())}
+            return (f"EstadoServidor(num_reqs={self.num_reqs}, total_sum={self.total_sum}, "
+                    f"clientes={len(self.clientes)}, visao={visao}, "
+                    f"endereco_fe={self.endereco_fe}, servidores={servidores})")
 
     def registrar(self, addr, sessao):
         """Registra uma sessão sem reiniciar seu estado se ela já existir."""
@@ -194,8 +205,10 @@ class EstadoServidor:
                     if visao != self.visao or tabela != self._servidores:
                         raise ValueError('Topologias diferentes na mesma versão')
                     return False
-            if not self._servidores.keys() <= tabela.keys():
-                raise ValueError('Tabela perdeu servidores conhecidos')
+#            if not self._servidores.keys() <= tabela.keys():
+#                raise ValueError('Tabela perdeu servidores conhecidos')
+            for s in self._servidores.keys() - tabela.keys():
+                tabela[s] = False
             self._servidores = tabela
             self.visao = visao
             return True
@@ -255,3 +268,29 @@ class EstadoServidor:
             self.clientes = tabela
             self.num_reqs, self.total_sum = estado.seq, estado.total_sum
 
+    def instalar_visao(self, nova, origem=None):
+        """Topologia: aceita visão igual ou mais nova que a atual."""
+        with self.lock:
+            atual = self.visao
+            if atual is not None and (nova.epoca, nova.visao) < (atual.epoca, atual.visao):
+                log(f"Visão não instalada: ({nova.epoca}, {nova.visao}) < ({atual.epoca}, {atual.visao})")
+                return False
+            self.visao = nova
+            if origem is not None:
+                self.endereco_fe = origem
+            log(f"Nova visão instalada com sucesso: visao={self.visao}, fe={self.endereco_fe}") 
+            return True
+
+    def instalar_estado(self, chave_visao, estado):
+        """Atualização completa. Não altera a visão; ela chega pela topologia.
+
+        Se o RM já está à frente do prefixo confirmado do FE, mantém a tabela local.
+        Levanta ValueError se o estado for inválido (nada é alterado).
+        """
+        with self.lock:
+            atual = self.visao
+            if atual is not None and chave_visao < (atual.epoca, atual.visao):
+                return False
+            if estado.seq >= self.num_reqs:
+                self.instalar(estado)
+            return True

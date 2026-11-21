@@ -15,6 +15,7 @@ from uuid import UUID
 
 from src.estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
 from src.config import ler_configuracao
+from src.utils import log
 
 MASK64 = (1 << 64) - 1
 Endereco = Tuple[str, int]
@@ -189,6 +190,11 @@ class Frontend:
         with self._cond:
             return self.dados.snapshot()
 
+    def visao_atual(self):
+        """Visão corrente, ou None se o FE estiver suspenso."""
+        with self._cond:
+            return self._visao if self._ativo else None
+
     def receber_descoberta(self, cliente, sessao):
         if not _endereco(cliente) or not isinstance(sessao, UUID):
             return False
@@ -358,10 +364,11 @@ class Frontend:
         self._evento('membros', replicas=sorted(nova.replicas), visao=nova.visao,
                      quorum=quorum if nova.replicas else 0)
 
-    def _publicar_topologia(self):
-        if not self._topologia_pendente:
+    def _publicar_topologia(self, forcar=False):
+        if not (self._topologia_pendente or forcar):
             return True
         try:
+            log("Publicando topologia")
             self.transporte.propagar_topologia(self._visao, self.dados.servidores)
         except OSError as exc:
             self._evento('erro_envio', erro=str(exc))
@@ -401,6 +408,8 @@ class Frontend:
                 nova = self.dados.registrar_servidor(replica)
             if nova:
                 self._alterar_membros(self._visao.replicas)
+            else:
+                self._publicar_topologia(forcar=True)
             with self._cond:
                 v, e = self._visao, self.dados.snapshot()
                 self._sincronizando[replica] = (v.epoca, v.visao, e.seq)

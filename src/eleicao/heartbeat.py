@@ -46,10 +46,10 @@ class Heartbeat:
     # ------------------------------------------------------------------
     def parar(self):
         self.rodando = False
-    
+
     # ------------------------------------------------------------------
     def _envia_hb(self):
-        self.send(P.pack_hb_fe() + self.token, self.grupo)
+        self.send(P.pack_hb_fe(self.token), self.grupo)
         log("hb_fe enviado")
 
     # ------------------------------------------------------------------
@@ -108,14 +108,13 @@ class Heartbeat:
                 proximo = prox_envio
 
             elif estado == FSMEleicao.Estado.RM:
-                proximo = self.ultimo_vivo + self.limite
-                timeout = max(0.001, proximo - agora)
-                self.sock.settimeout(timeout)
-
                 while True:
+                    restante = self.ultimo_vivo + self.limite - time.monotonic()
+                    if restante <= 0:
+                        break
+                    self.sock.settimeout(restante)
                     try:
                         data, addr = self.sock.recvfrom(self.TAM_RECV)
                     except socket.timeout:
                         break
-                    # Estado lido a cada mensagem
                     self._trata(self.fsm.estado, data, addr, time.monotonic())
