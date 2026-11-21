@@ -44,14 +44,6 @@ class TransporteFrontendUDP:
         return self._enviar(P.pack_descoberta_ack(sessao), cliente)
 
 
-def endereco_ipv4(porta):
-    """Cria endereco_de(id_replica) -> (ip, porta), supondo que o ID da réplica
-    seja o IPv4 como inteiro de 32 bits. Ajuste se calcula_id_servidor for outro."""
-    def endereco_de(replica):
-        return (str(ipaddress.IPv4Address(replica)), porta)
-    return endereco_de
-
-
 def propagar_por_multicast(sock, destino):
     """Callback de propagar_topologia: envia só a visão ao grupo multicast.
 

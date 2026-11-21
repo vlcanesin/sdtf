@@ -8,7 +8,7 @@ import threading
 import src.protocolo as P
 from src.eleicao.heartbeat import Heartbeat
 from src.eleicao.fsm import FSMEleicao
-from src.utils import configurar_stderr, log, calcula_id_servidor
+from src.utils import configurar_stderr, log, ip_para_id
 from src.estado import EstadoServidor
 from src.frontend import Frontend, ConfigFrontend, VisaoCluster
 from src.transporte_frontend import (
@@ -92,7 +92,7 @@ class Papel:
 def papel_frontend(args, sock_cl, sock_uc, estado, fsm=None):
     papel = Papel('FE')
     meu_ip, porta = args.ip, args.porta_multicast_cluster
-    meu_id = calcula_id_servidor(meu_ip)
+    meu_id = ip_para_id(meu_ip)
 
     sock_clientes = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock_clientes.bind((meu_ip, 0))

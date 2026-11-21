@@ -14,7 +14,7 @@ import select
 import time
 
 import src.protocolo as P
-from src.utils import log, calcula_id_servidor
+from src.utils import log, ip_para_id
 
 from src.estado import EstadoRecuperado, ResultadoCliente
 from src.frontend import VisaoCluster
@@ -88,7 +88,7 @@ class DescobertaFrontend:
         self.frontend = frontend
 
     def tratar(self, addr):
-        replica = calcula_id_servidor(addr[0])
+        replica = ip_para_id(addr[0])
         return self.frontend.informar_membro('ingresso', replica)
 
 
@@ -133,7 +133,7 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
     send = P.make_sender(enviar_de)
     pkt = P.pack_descoberta_fe()
 
-    meu_id = calcula_id_servidor(enviar_de.getsockname()[0])
+    meu_id = ip_para_id(enviar_de.getsockname()[0])
     estado.registrar_servidor(meu_id)
 
     tentativa = 0
@@ -167,7 +167,7 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
 
                 # Identificação de mensagens de descoberta de outros RMs
                 if msg[0] == P.MSG_DESCOBERTA_FE:
-                    outro = calcula_id_servidor(addr[0])
+                    outro = ip_para_id(addr[0])
                     if outro != meu_id:
                         estado.registrar_servidor(outro)
                         enviar_de.sendto(P.pack_pares(estado.servidores.keys()), addr)

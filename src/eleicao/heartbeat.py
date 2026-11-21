@@ -46,10 +46,10 @@ class Heartbeat:
     # ------------------------------------------------------------------
     def parar(self):
         self.rodando = False
-    
+
     # ------------------------------------------------------------------
     def _envia_hb(self):
-        self.send(P.pack_hb_fe() + self.token, self.grupo)
+        self.send(P.pack_hb_fe(self.token), self.grupo)
         log("hb_fe enviado")
 
     # ------------------------------------------------------------------
