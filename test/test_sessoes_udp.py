@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 sys.path.insert(0, str(SRC.parent))
-import src.protocolo as P
+import src.cmn.protocolo as P
 
 
 # UUIDs distintos com os mesmos 64 bits finais para detectar truncamento.
@@ -21,7 +21,7 @@ SESSAO_B = UUID('22222222-2222-4222-8111-111111111111')
 
 class TestSessoesUDP(unittest.TestCase):
     def setUp(self):
-        patcher = patch('src.protocolo.log')
+        patcher = patch('src.cmn.protocolo.log')
         patcher.start()
         self.addCleanup(patcher.stop)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as reserva:

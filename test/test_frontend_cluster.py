@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado
+from src.cluster.frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoRecuperado
 from simulador_cluster import ReplicaSimulada
 from test_frontend import Transporte
 

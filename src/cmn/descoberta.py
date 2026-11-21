@@ -18,11 +18,11 @@ import socket
 import select
 import time
 
-import src.protocolo as P
+import src.cmn.protocolo as P
 from src.utils import log, ip_para_id
 
-from src.estado import EstadoRecuperado, ResultadoCliente
-from src.frontend import VisaoCluster
+from src.cluster.estado import EstadoRecuperado, ResultadoCliente
+from src.cluster.frontend import VisaoCluster
 
 
 class DescobertaServidor:

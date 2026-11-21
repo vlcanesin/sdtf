@@ -5,16 +5,16 @@ import socket
 import struct
 import threading
 
-import src.protocolo as P
-from src.eleicao.heartbeat import Heartbeat
-from src.eleicao.fsm import FSMEleicao
+import src.cmn.protocolo as P
+from src.cluster.eleicao.heartbeat import Heartbeat
+from src.cluster.eleicao.fsm import FSMEleicao
 from src.utils import configurar_stderr, log, ip_para_id
-from src.estado import EstadoServidor
-from src.frontend import Frontend, ConfigFrontend, VisaoCluster
-from src.transporte_frontend import (
+from src.cluster.estado import EstadoServidor
+from src.cluster.frontend import Frontend, ConfigFrontend, VisaoCluster
+from src.cluster.transporte_frontend import (
     TransporteFrontendUDP, endereco_ipv4,
     propagar_por_multicast, enviar_estado_unicast, encaminhar_cluster)
-from src.descoberta import (
+from src.cmn.descoberta import (
     DescobertaFrontend, descobrir_frontend, ouvir_cluster)
 
 

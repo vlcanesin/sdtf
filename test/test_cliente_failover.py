@@ -7,15 +7,15 @@ from unittest.mock import Mock, patch
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import src.protocolo as P
-from src.processamento import ProcessamentoCliente
+import src.cmn.protocolo as P
+from src.cmn.processamento import ProcessamentoCliente
 
 
 class TestClienteFailover(unittest.TestCase):
     def setUp(self):
         self.addCleanup(patch.stopall)
-        patch('src.protocolo.log').start()
-        patch('src.processamento.log').start()
+        patch('src.cmn.protocolo.log').start()
+        patch('src.cmn.processamento.log').start()
         patch.dict('os.environ', {'SD_LOSS': '0'}).start()
         self.sock, self.ui = Mock(), Mock()
         self.a, self.b = ('127.0.0.1', 4000), ('127.0.0.2', 4000)

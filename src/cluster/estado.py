@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Mapping, Tuple
 from uuid import UUID
 
-import src.protocolo as P
+import src.cmn.protocolo as P
 from src.utils import log
 
 MASK64 = P.MASK64
@@ -205,10 +205,8 @@ class EstadoServidor:
                     if visao != self.visao or tabela != self._servidores:
                         raise ValueError('Topologias diferentes na mesma versão')
                     return False
-#            if not self._servidores.keys() <= tabela.keys():
-#                raise ValueError('Tabela perdeu servidores conhecidos')
-            for s in self._servidores.keys() - tabela.keys():
-                tabela[s] = False
+            if not self._servidores.keys() <= tabela.keys():
+                raise ValueError('Tabela perdeu servidores conhecidos')
             self._servidores = tabela
             self.visao = visao
             return True

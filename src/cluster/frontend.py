@@ -13,7 +13,7 @@ import time
 from typing import Callable, Dict, FrozenSet, Protocol, Tuple
 from uuid import UUID
 
-from src.estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
+from src.cluster.estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
 from src.config import ler_configuracao
 from src.utils import log
 

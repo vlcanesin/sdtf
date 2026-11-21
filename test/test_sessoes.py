@@ -10,9 +10,9 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import src.protocolo as P
-from src.descoberta import DescobertaServidor, descobrir_servidor
-from src.processamento import (
+import src.cmn.protocolo as P
+from src.cmn.descoberta import DescobertaServidor, descobrir_servidor
+from src.cmn.processamento import (
     EstadoServidor, ProcessamentoCliente, ProcessamentoServidor,
     STATUS_NOVA, STATUS_DUP, STATUS_FORA_ORDEM, STATUS_ERRO,
 )
@@ -25,7 +25,7 @@ SESSAO_B = UUID('22222222-2222-4222-8111-111111111111')
 class TestSessoes(unittest.TestCase):
     def setUp(self):
         for modulo in ('protocolo', 'descoberta', 'processamento'):
-            patcher = patch(f'src.{modulo}.log')
+            patcher = patch(f'src.cmn.{modulo}.log')
             patcher.start()
             self.addCleanup(patcher.stop)
         patcher = patch.dict('os.environ', {'SD_LOSS': '0'})

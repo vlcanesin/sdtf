@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import ler_configuracao, parametros_cliente
-from src.frontend import ConfigFrontend
+from src.cluster.frontend import ConfigFrontend
 
 
 class TestConfiguracao(unittest.TestCase):

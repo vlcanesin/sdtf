@@ -16,7 +16,7 @@ Exemplo de instância TransporteFrontendUDP:
 """
 import ipaddress
 
-import src.protocolo as P
+import src.cmn.protocolo as P
 from src.utils import log
 
 

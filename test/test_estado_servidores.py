@@ -3,8 +3,8 @@ from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 import unittest
 
-from src.estado import EstadoServidor
-from src.frontend import VisaoCluster
+from src.cluster.estado import EstadoServidor
+from src.cluster.frontend import VisaoCluster
 
 
 class TestTabelaServidores(unittest.TestCase):

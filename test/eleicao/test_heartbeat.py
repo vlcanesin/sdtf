@@ -6,9 +6,9 @@ import struct
 import threading
 import sys
 
-import src.protocolo as P
-from src.eleicao.heartbeat import Heartbeat
-from src.eleicao.fsm import FSMEleicao
+import src.cmn.protocolo as P
+from src.cluster.eleicao.heartbeat import Heartbeat
+from src.cluster.eleicao.fsm import FSMEleicao
 from src.utils import configurar_stderr, log
 
 

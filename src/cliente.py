@@ -10,10 +10,10 @@ import threading
 import uuid
 
 from src.utils import configurar_stderr, log
-from src.descoberta import descobrir_servidor
-from src.interface import InterfaceCliente
-from src.processamento import ProcessamentoCliente
-import src.protocolo as P
+from src.cmn.descoberta import descobrir_servidor
+from src.cmn.interface import InterfaceCliente
+from src.cmn.processamento import ProcessamentoCliente
+import src.cmn.protocolo as P
 from src.config import parametros_cliente
 
 # Define o tempo limite de espera em segundos (padrão: 50 ms).

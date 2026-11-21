@@ -6,10 +6,10 @@ import signal
 import socket
 import sys
 
-import src.protocolo as P
-from src.descoberta import DescobertaServidor
-from src.interface import InterfaceServidor
-from src.processamento import EstadoServidor, ProcessamentoServidor
+import src.cmn.protocolo as P
+from src.cmn.descoberta import DescobertaServidor
+from src.cmn.interface import InterfaceServidor
+from src.cmn.processamento import EstadoServidor, ProcessamentoServidor
 from src.utils import configurar_stderr, log
 
 

@@ -5,9 +5,9 @@ import threading
 import time
 from enum import IntEnum
 
-import src.protocolo as P
+import src.cmn.protocolo as P
+from src.cluster.eleicao.fsm import FSMEleicao
 from src.utils import log
-from src.eleicao.fsm import FSMEleicao
 
 
 class Heartbeat:
