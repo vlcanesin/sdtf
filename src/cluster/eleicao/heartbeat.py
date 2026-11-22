@@ -65,9 +65,6 @@ class Heartbeat:
                 self.ultimo_vivo = agora            # FE vivo
                 log(f"Heartbeat recebido de {addr}")
 
-        else:
-            self.fsm.trata_mensagem(data, addr)     # eleição e outras
-
     # ------------------------------------------------------------------
     def run(self):
         log("Começando thread heartbeat")
@@ -83,12 +80,13 @@ class Heartbeat:
 
             # Mudou de estado: recomeça os prazos e descarta o que estava na fila
             if estado != estado_ant:
-                log(f"estado = {estado}")
+                log(f"Atualização de estado: {estado!r}")
                 estado_ant = estado
                 prox_envio = agora
                 self.ultimo_vivo = agora
 
             if estado not in (FSMEleicao.Estado.RM, FSMEleicao.Estado.FE):
+                log(f"Em eleicao, continue")
                 time.sleep(self.intervalo / 5)
                 continue
 
