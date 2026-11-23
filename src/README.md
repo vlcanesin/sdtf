@@ -960,6 +960,26 @@ que os demais nós receberam o pacote.
 
 ### 7.4. Execução, validação e pendências
 
-`servidor.py` ainda executa a Parte 1. Falta conectar os serviços à FSM
-do programa principal e à replicação de somas. Os testes do frontend
-usam réplicas simuladas; a demonstração integrada no Linux permanece necessária.
+Seguindo a organização em módulos, execute na raiz do repositório:
+
+```bash
+python3 -m src.servidor 4000
+python3 -m src.cliente 4000 127.0.0.1
+python3 -m src.testes.teste_cluster --udp
+```
+
+`servidor.py` ainda executa a Parte 1. As réplicas que calculam somas nos testes
+do FE são simuladas. A suíte cobre espera por todos os RMs, prazo absoluto,
+remoção e retorno, divergências, deduplicação, concorrência e redescoberta do cliente.
+
+Com `--udp`, também testa a descoberta real entre FE e RM, transferência de estado,
+repetição após perda de um dos pacotes e chegada da topologia antes do estado.
+O anel real é testado em unicast local, elegendo o maior IP que responde,
+consultando um ID marcado como inativo e elegendo o único sobrevivente.
+A main já contém descoberta, heartbeat, anel e os codecs de estado/topologia.
+Ainda falta conectá-los à FSM no programa principal e à replicação de somas.
+O exemplo manual `test/eleicao/test_anel.py` usa serviços FE/RM simplificados;
+não demonstra a soma replicada com clientes durante a troca de líder.
+Os testes locais não validam multicast no laboratório, tempos de detecção por
+heartbeat nem a recuperação completa do serviço após queda do FE. A demonstração
+Linux com todos os serviços integrados permanece necessária.

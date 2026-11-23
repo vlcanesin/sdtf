@@ -3,8 +3,8 @@
 Teste automático local: sobe 1 servidor e N clientes, envia números aleatórios
 e compara a soma do servidor com a soma esperada.
 
-Uso na raiz: python -m src.teste_local [clientes=4] [req_por_cliente=500] [perda=0.0]
-Ex.: python -m src.teste_local 4 500 0.2
+Uso na raiz: python -m src.testes.teste_local [clientes=4] [req_por_cliente=500] [perda=0.0]
+Ex.: python -m src.testes.teste_local 4 500 0.2
 """
 
 import os
@@ -26,7 +26,7 @@ if n_cli < 1 or n_req < 1:
 porta = str(random.randint(20000, 40000))
 env = dict(os.environ, SD_LOSS=perda)
 py = sys.executable
-raiz = Path(__file__).resolve().parents[1]
+raiz = Path(__file__).resolve().parents[2]
 total_esperado = n_cli * n_req
 
 # Grava a saída do servidor em arquivo, não em PIPE.
