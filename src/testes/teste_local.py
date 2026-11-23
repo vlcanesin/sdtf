@@ -36,7 +36,7 @@ with tempfile.NamedTemporaryFile(
 ) as log:
     caminho_log = log.name
     srv = subprocess.Popen(
-        [py, "-u", "-m", "src.servidor", porta],
+        [py, "-u", "-m", "src.servidor", porta, "--parte1"],
         cwd=raiz,
         stdout=log,
         stderr=subprocess.STDOUT,

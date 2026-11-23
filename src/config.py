@@ -118,11 +118,12 @@ class ConfigCluster:
 
     # Limites e intervalos da replicação.
     log_ops_max: int = 200000
-    nack_espera_s: float = 0.2
+    nack_espera_s: float = 0.02
     retransmissao_s: float = 0.05
-    fe_resposta_s: float = 0.05
+    fe_resposta_s: float = 0.1
     sync_timeout_s: float = 1.0
     fe_max_pendentes: int = 64
+    rm_max_pendentes: int = 256
 
     # Configurações de comunicação multicast.
     multicast: bool = False
@@ -141,7 +142,7 @@ class ConfigCluster:
 
         # Valida limites que devem ser inteiros positivos.
         for nome in ('eleicao_tentativas', 'porta_cluster_offset', 'rcvbuf',
-                     'log_ops_max', 'fe_max_pendentes'):
+                     'log_ops_max', 'fe_max_pendentes', 'rm_max_pendentes'):
             valor = getattr(self, nome)
             if type(valor) is not int or valor < 1:
                 raise ValueError(f'{nome} deve ser um inteiro >= 1')
@@ -186,6 +187,7 @@ def parametros_cluster(valores=None):
         fe_resposta_s=_ler(v, 'SD_FE_RESPOSTA_S', padrao.fe_resposta_s, _float),
         sync_timeout_s=_ler(v, 'SD_SYNC_TIMEOUT_S', padrao.sync_timeout_s, _float),
         fe_max_pendentes=_ler(v, 'SD_FE_MAX_PENDENTES', padrao.fe_max_pendentes, int),
+        rm_max_pendentes=_ler(v, 'SD_RM_MAX_PENDENTES', padrao.rm_max_pendentes, int),
         multicast=_ler(v, 'SD_MULTICAST', '0', _bool),
         multicast_grupo=_ler(v, 'SD_MULTICAST_GRUPO', padrao.multicast_grupo, _multicast),
         multicast_ttl=_ler(v, 'SD_MULTICAST_TTL', padrao.multicast_ttl, int),

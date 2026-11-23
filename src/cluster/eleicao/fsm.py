@@ -28,7 +28,7 @@ class FSMEleicao():
                     log("RM -> ELEICAO")
 
             elif self.estado == FSMEleicao.Estado.ELEICAO:
-                eleicao_terminou = kwargs.get("eleicao_terminou", True)
+                eleicao_terminou = kwargs.get("eleicao_terminou", False)
                 ganhou_eleicao   = kwargs.get("ganhou_eleicao", False)
                 if eleicao_terminou:
                     if ganhou_eleicao:
