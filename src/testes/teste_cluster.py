@@ -18,7 +18,8 @@ def main():
     sys.path.insert(0, str(raiz))
     sys.path.insert(0, str(testes))
     nomes = ['test_frontend', 'test_frontend_membros', 'test_estado_servidores', 'test_config',
-             'test_frontend_cluster', 'test_cliente_failover', 'test_sessoes']
+             'test_frontend_cluster', 'test_cliente_failover', 'test_sessoes',
+             'test_transporte_frontend']
     if args.udp:
         nomes += ['test_frontend_udp', 'test_sessoes_udp', 'test_descoberta_cluster_udp',
                   'test_anel_udp']

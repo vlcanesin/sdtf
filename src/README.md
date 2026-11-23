@@ -948,6 +948,9 @@ A tabela com todos os IDs e flags já pertence à visão.
 
 `enviar_estado_unicast(socket, endereco_de)` monta o callback de transferência de
 estado; `propagar_por_multicast(socket, destino)` monta o de topologia.
+`enviar_operacao_multicast(socket, destino)` monta o envio de operações, usando
+`pack_operacao` e a simulação de perda de `make_sender`. O nó configura o socket
+e a interface multicast; o FE controla os reenvios, mantendo a mesma operação.
 Estado e topologia continuam sendo mensagens separadas. `DESCOBERTA_FE_ACK`
 passa a transportar IDs e flags, no mesmo formato de tabela de `TOPOLOGIA`.
 Todos os processos do cluster precisam usar essa versão do protocolo juntos.
@@ -957,6 +960,27 @@ de forma reentrante. Rede, escrita e espera não mantêm o lock do estado. Falha
 ao publicar a tabela bloqueia admissões e confirmações até o reenvio. A entrega
 multicast da topologia não exige ACK dos RMs; concluir um callback não prova
 que os demais nós receberam o pacote.
+
+O receptor chama `encaminhar_cluster(descoberta_fe, dados, origem)` para cada
+datagrama do canal do FE. A função encaminha descoberta, `RESPOSTA` e `NACK`.
+Votos e NACKs precisam declarar o ID correspondente ao IPv4 de origem; membro,
+época, visão e sequência são verificados pelos métodos do FE. Essa conferência
+não é autenticação criptográfica. Heartbeats e mensagens do anel continuam com
+seus serviços próprios.
+
+Para conectar a replicação, o RM usa os formatos que já existem no protocolo:
+
+| Mensagem | Campos após o tipo | Responsabilidade do RM |
+|---|---|---|
+| `OPERACAO` | época, visão, sequência, endereço do cliente, sessão, ID do pedido, valor | Aplicar na ordem global, preservando a deduplicação. |
+| `RESPOSTA` | época, visão, sequência, ID da réplica, contagem, soma | Responder ao endereço de origem da operação com o resultado daquela sequência, inclusive nos reenvios. |
+| `NACK` | ID da réplica, última sequência aplicada, época, visão | Solicitar ao FE o prefixo confirmado quando precisar recuperar o estado. |
+
+O FE responde ao NACK com `ESTADO`, contendo soma, sequência e último resultado
+por sessão. O RM instala esse estado e continua a partir dele; o NACK não conta
+como voto. Os codecs de operação, resposta e NACK não mudaram nesta integração.
+O adaptador está pronto para o receptor do nó; os scripts finais ainda precisam
+instanciar esses callbacks e encaminhar os datagramas.
 
 ### 7.4. Execução, validação e pendências
 

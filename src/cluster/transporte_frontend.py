@@ -7,7 +7,7 @@ Exemplo de instância TransporteFrontendUDP:
 
     transporte = TransporteFrontendUDP(
         sock_clientes,
-        enviar_operacao,
+        enviar_operacao_multicast(sock_cluster, ('224.0.0.1', porta_cluster)),
         enviar_estado_unicast(sock_cluster, endereco_ipv4(porta_cluster)),
         propagar_por_multicast(sock_cluster, ('224.0.0.1', porta_cluster))
     )
@@ -17,6 +17,7 @@ Exemplo de instância TransporteFrontendUDP:
 import ipaddress
 
 import src.cmn.protocolo as P
+from src.cluster.frontend import RespostaReplica
 from src.utils import log
 
 
@@ -64,6 +65,20 @@ def propagar_por_multicast(sock, destino):
     return propagar
 
 
+def enviar_operacao_multicast(sock, destino):
+    """Serializa a operação no protocolo comum e a envia ao grupo do cluster.
+
+    O nó configura a interface/grupo do socket. Reenvios são decididos pelo FE
+    e conservam a sequência e a identidade do pedido.
+    """
+    enviar = P.make_sender(sock)
+
+    def operacao(op):
+        enviar(P.pack_operacao(op.epoca, op.visao, op.seq, op.cliente,
+                               op.sessao, op.id_req, op.valor), destino)
+    return operacao
+
+
 def enviar_estado_unicast(sock, endereco_de):
     """Callback de enviar_estado: um datagrama UDP com a tabela completa.
 
@@ -88,8 +103,24 @@ def encaminhar_cliente(frontend, dados, origem):
 
 
 def encaminhar_cluster(descoberta_fe, dados, origem):
-    """Receptor do canal do cluster no FE: atende DESCOBERTA_FE dos RMs."""
+    """Despacha descoberta, votos e NACKs no único receptor do cluster no FE.
+
+    O ID declarado deve corresponder ao IPv4 de origem. A validação de membro,
+    época, visão e sequência pertence ao Frontend. Isso não autentica a rede.
+    """
     mensagem = P.unpack(dados)
-    if mensagem is not None and mensagem[0] == P.MSG_DESCOBERTA_FE:
+    if mensagem is None:
+        return 'invalida'
+    tipo = mensagem[0]
+    if tipo == P.MSG_DESCOBERTA_FE:
         return descoberta_fe.tratar(origem)
+    if tipo in (P.MSG_RESPOSTA, P.MSG_NACK):
+        replica = mensagem[4] if tipo == P.MSG_RESPOSTA else mensagem[1]
+        if int(ipaddress.IPv4Address(origem[0])) != replica:
+            log(f'ID de réplica incompatível com origem {origem}', prefix='WARNG')
+            return False
+        frontend = descoberta_fe.frontend
+        if tipo == P.MSG_RESPOSTA:
+            return frontend.receber_resposta(RespostaReplica(*mensagem[1:]))
+        return frontend.receber_nack(*mensagem[1:])
     return 'inesperada'
