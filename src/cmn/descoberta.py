@@ -104,18 +104,19 @@ class DescobertaFrontend:
 def aplicar_topologia(estado_local, msg, origem):
     """Instala a visão recebida (descoberta ou multicast)."""
 
-    _, epoca, visao, frontend, replicas = msg
+    _, epoca, visao, frontend, servidores = msg
     try:
-        nova = VisaoCluster(epoca, visao, frontend, replicas)
+        nova = VisaoCluster(epoca, visao, frontend, dict(servidores))
+        if ip_para_id(origem[0]) != frontend:
+            return False
+        return estado_local.instalar_visao(nova, origem)
     except ValueError:
         log(f"Topologia inválida de {origem}", prefix="WARNG")
         return False
-    return estado_local.instalar_visao(nova, origem)
 
 
 def aplicar_estado(estado_local, msg):
-    """Instala a tabela completa. Devolve (epoca, visao, seq) para a
-    confirmação de sincronização, ou None se o estado foi rejeitado."""
+    """Instala a tabela completa. Retorna a versão instalada, sem enviar ACK."""
 
     _, epoca, visao, seq, soma, tabela = msg
     try:
@@ -139,7 +140,8 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
     pkt = P.pack_descoberta_fe()
 
     tentativa = 0
-    tem_estado = tem_topologia = False
+    versao_estado = versao_topologia = None
+    origem_estado = None
     fe = None
     while True:
         if desistir and desistir():
@@ -170,13 +172,14 @@ def descobrir_frontend(socks, porta, estado, enviar_de, destino='224.0.0.1',
                 if msg[0] == P.MSG_ESTADO:
                     conf = aplicar_estado(estado, msg)
                     if conf:
-                        tem_estado = True
-                elif (msg[0] == P.MSG_DESCOBERTA_FE_ACK
+                        versao_estado, origem_estado = conf[:2], addr
+                elif (msg[0] in (P.MSG_DESCOBERTA_FE_ACK, P.MSG_TOPOLOGIA)
                         and aplicar_topologia(estado, msg, addr)):
                     log(f"Frontend encontrado em {addr}")
-                    tem_topologia, fe = (True, addr)
+                    versao_topologia, fe = (msg[1:3], addr)
 
-                if tem_estado and tem_topologia:
+                if (versao_estado is not None and versao_estado == versao_topologia
+                        and origem_estado == fe):
                     return fe
 
 
@@ -200,7 +203,7 @@ def ouvir_cluster(sock, estado, parar):
         if not msg:
             continue
 
-        if msg[0] == P.MSG_DESCOBERTA_FE_ACK:
+        if msg[0] in (P.MSG_DESCOBERTA_FE_ACK, P.MSG_TOPOLOGIA):
             aplicar_topologia(estado, msg, addr)
         elif msg[0] == P.MSG_ESTADO:
             confirmacao = aplicar_estado(estado, msg)

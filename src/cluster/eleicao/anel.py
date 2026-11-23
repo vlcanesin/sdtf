@@ -15,7 +15,7 @@ from src.utils import log, id_para_ip
 def membros_da_visao(estado):
     def membros():
         v = estado.visao
-        return frozenset(v.replicas | {v.frontend}) if v else frozenset()
+        return frozenset(v.servidores) if v else frozenset()
     return membros
 
 

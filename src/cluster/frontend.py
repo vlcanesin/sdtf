@@ -10,8 +10,10 @@ import ipaddress
 import math
 import threading
 import time
-from typing import Callable, Dict, FrozenSet, Protocol, Tuple
+from typing import Callable, Dict, Protocol, Tuple
 from uuid import UUID
+from types import MappingProxyType
+from collections.abc import Mapping
 
 from src.cluster.estado import EstadoServidor, EstadoRecuperado, ResultadoCliente
 from src.config import ler_configuracao
@@ -44,15 +46,36 @@ class VisaoCluster:
     epoca: int
     visao: int
     frontend: int
-    replicas: FrozenSet[int]
+    servidores: Mapping[int, bool]
 
     def __post_init__(self):
-        object.__setattr__(self, 'replicas', frozenset(self.replicas))
+        # Os chamadores antigos podem fornecer apenas o conjunto de RMs ativos.
+        if isinstance(self.servidores, Mapping):
+            tabela = dict(self.servidores)
+        else:
+            if self.frontend in self.servidores:
+                raise ValueError('Frontend incluído nas réplicas')
+            tabela = {s: True for s in self.servidores}
+            tabela[self.frontend] = True
         if (not all(_inteiro(x) for x in (self.epoca, self.visao, self.frontend))
                 or self.frontend > 0xffffffff
-                or any(not _inteiro(x) or x > 0xffffffff for x in self.replicas)
-                or self.frontend in self.replicas):
-            raise ValueError('Visão inválida ou frontend incluído nas réplicas')
+                or any(not _inteiro(s) or s > 0xffffffff or type(a) is not bool
+                       for s, a in tabela.items()) or tabela.get(self.frontend) is not True):
+            raise ValueError('Visão inválida')
+        object.__setattr__(self, 'servidores', MappingProxyType(tabela))
+
+    @property
+    def replicas(self):
+        """RMs ativos derivados da única tabela; não armazena uma segunda lista."""
+        return frozenset(s for s, ativo in self.servidores.items()
+                         if ativo and s != self.frontend)
+
+    def com_ativos(self, membros, **alteracoes):
+        """Preserva IDs conhecidos como inativos ao mudar os participantes."""
+        fe = alteracoes.get('frontend', self.frontend)
+        ativos = set(membros) | {fe}
+        tabela = {s: s in ativos for s in self.servidores.keys() | ativos}
+        return replace(self, servidores=tabela, **alteracoes)
 
 
 @dataclass(frozen=True)
@@ -107,7 +130,7 @@ class TransporteFrontend(Protocol):
                    resultado: ResultadoCliente) -> None: ...
     def enviar_descoberta(self, cliente: Endereco, sessao: UUID) -> None: ...
     def enviar_estado(self, replica: int, visao: VisaoCluster, estado: EstadoRecuperado) -> None: ...
-    def propagar_topologia(self, visao: VisaoCluster, servidores) -> None: ...
+    def propagar_topologia(self, visao: VisaoCluster) -> None: ...
 
 
 @dataclass
@@ -135,7 +158,6 @@ class Frontend:
         self._visao = self.dados.visao
         self._seq = self.dados.num_reqs
         self._topologia_pendente = False
-        self._sincronizando = {}
         self._pendentes = {}
         self._por_cliente = {}
         self._threads = set()
@@ -159,15 +181,12 @@ class Frontend:
                               (atual.epoca, atual.visao)):
                     raise ValueError('A nova visão deve avançar a época/versão')
                 # A visão inicial vem da descoberta/recuperação do coordenador.
-                tabela = dict(self.dados.servidores)
-                ativos = visao.replicas | {visao.frontend}
-                tabela = {s: s in ativos for s in tabela.keys() | ativos}
                 self.dados.instalar(e)
-                self.dados.set_servidores(visao, tabela)
+                self.dados.instalar_visao(visao)
+                visao = self.dados.visao
                 self._visao, self._quorum = visao, quorum
                 self._seq = e.seq
                 self._topologia_pendente = False
-                self._sincronizando.clear()
                 self._pendentes.clear()
                 self._por_cliente.clear()
                 self._ativo = True
@@ -345,14 +364,13 @@ class Frontend:
         # Mantém as respostas dos sobreviventes para a mesma operação. A nova
         # revisão impede que respostas atrasadas reativem um membro removido.
         with self._cond:
-            nova = replace(self._visao, visao=self._visao.visao + 1, replicas=membros)
+            nova = self._visao.com_ativos(membros, visao=self._visao.visao + 1)
             quorum = self.config.quorum(len(nova.replicas))
             if type(quorum) is not int or not 1 <= quorum <= max(1, len(nova.replicas)):
                 raise ValueError('Quórum inválido')
-            self.dados.atualizar_visao(nova)
+            self.dados.instalar_visao(nova)
             self._visao = nova
             self._quorum = quorum
-            self._sincronizando.clear()
             self._topologia_pendente = True
             for p in self._pendentes.values():
                 p.operacao = replace(p.operacao, visao=nova.visao)
@@ -369,7 +387,7 @@ class Frontend:
             return True
         try:
             log("Publicando topologia")
-            self.transporte.propagar_topologia(self._visao, self.dados.servidores)
+            self.transporte.propagar_topologia(self._visao)
         except OSError as exc:
             self._evento('erro_envio', erro=str(exc))
             return False
@@ -399,41 +417,31 @@ class Frontend:
             return frozenset(ausentes)
 
     def preparar_replica(self, replica):
-        """Entrada da descoberta: registra, propaga e inicia sincronização."""
+        """Descoberta: envia estado por unicast e publica a visão, sem ACK extra.
+
+        Repetições reenviam os dois pacotes. A entrada só muda após o envio local
+        do estado; a instalação remota é uma premissa da comunicação do trabalho.
+        """
         with self._emissao:
             with self._cond:
                 if (not self._ativo or not _inteiro(replica) or replica > 0xffffffff
-                        or replica in self.dados.membros()):
+                        or replica == self._visao.frontend):
                     return False
-                nova = self.dados.registrar_servidor(replica)
-            if nova:
-                self._alterar_membros(self._visao.replicas)
-            else:
-                self._publicar_topologia(forcar=True)
-            with self._cond:
-                v, e = self._visao, self.dados.snapshot()
-                self._sincronizando[replica] = (v.epoca, v.visao, e.seq)
+                membros = self._visao.replicas | {replica}
+                mudou = replica not in self._visao.replicas
+                v = (self._visao.com_ativos(membros, visao=self._visao.visao + 1)
+                     if mudou else self._visao)
+                e = self.dados.snapshot()
             try:
                 self.transporte.enviar_estado(replica, v, e)
             except OSError as exc:
                 self._evento('erro_envio', replica=replica, erro=str(exc))
                 return False
-            return True
-
-    def confirmar_sincronizacao(self, replica, epoca, visao, seq):
-        with self._emissao:
-            with self._cond:
-                if (not self._ativo or self._sincronizando.get(replica) != (epoca, visao, seq)
-                        or (epoca, visao) != (self._visao.epoca, self._visao.visao)):
-                    return False
-                atualizado = seq == self.dados.num_reqs
-                membros = self._visao.replicas | {replica}
-            if not atualizado:
-                self.preparar_replica(replica)
-                return False
-            self._alterar_membros(membros)
-            self._evento('ingresso', replica=replica)
-            return True
+            if mudou:
+                self._alterar_membros(membros)
+                self._evento('ingresso', replica=replica)
+                return not self._topologia_pendente
+            return self._publicar_topologia(forcar=True)
 
     def _executar(self, p):
         prazo = self.relogio()

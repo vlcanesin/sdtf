@@ -63,9 +63,9 @@ class TestMembros(unittest.TestCase):
         self.responder(op, 1)
         self.responder(op, 2)
         publicar = self.t.propagar_topologia
-        def observar(v, tabela):
+        def observar(v):
             self.assertTrue(self.t.acks.empty())
-            publicar(v, tabela)
+            publicar(v)
         self.t.propagar_topologia = observar
         self.assertEqual(self.avancar(0.05), {3})
         self.assertEqual(self.t.acks.get(timeout=2)[2].total_sum, 10)
@@ -125,26 +125,27 @@ class TestMembros(unittest.TestCase):
         self.assertFalse(self.fe.receber_nack(99, 0, 1, 1))
         self.assertNotIn(99, self.dados.servidores)
 
-    def test_descoberta_registra_inativo_ate_sincronizacao(self):
+    def test_descoberta_envia_estado_antes_de_ativar_e_publicar(self):
+        enviar = self.t.enviar_estado
+        def observar(replica, v, e):
+            self.assertNotIn(4, self.fe._visao.replicas)
+            self.assertTrue(v.servidores[4])
+            self.assertTrue(self.t.topologias.empty())
+            enviar(replica, v, e)
+        self.t.enviar_estado = observar
         self.assertTrue(self.fe.preparar_replica(4))
         _, v, e = self.t.recuperacoes.get(timeout=1)
-        self.assertFalse(self.dados.servidores[4])
-        self.assertFalse(self.t.tabelas.get(timeout=1)[4])
-        self.assertTrue(self.fe.confirmar_sincronizacao(4, v.epoca, v.visao, e.seq))
         self.assertTrue(self.dados.servidores[4])
-        self.assertTrue(self.t.tabelas.get(timeout=1)[4])
-        self.assertFalse(self.fe.preparar_replica(4))
-        self.assertFalse(self.fe.confirmar_sincronizacao(4, v.epoca, v.visao, e.seq))
+        self.assertEqual(v, self.t.topologias.get(timeout=1))
         self.assertEqual(self.fe._quorum, 3)
 
-    def test_ingresso_aguarda_snapshot_atual(self):
+    def test_descoberta_repetida_reenvia_estado_e_visao_sem_duplicar(self):
         self.fe.preparar_replica(4)
         _, v, e = self.t.recuperacoes.get(timeout=1)
-        self.confirmar()
-        self.assertFalse(self.fe.confirmar_sincronizacao(4, v.epoca, v.visao, e.seq))
-        _, v, e = self.t.recuperacoes.get(timeout=1)
-        self.assertEqual(e.seq, 1)
-        self.assertTrue(self.fe.confirmar_sincronizacao(4, v.epoca, v.visao, e.seq))
+        self.assertTrue(self.fe.preparar_replica(4))
+        self.assertEqual(self.t.recuperacoes.get(timeout=1), (4, v, e))
+        self.assertEqual(self.fe._visao, v)
+        self.assertEqual(self.t.topologias.qsize(), 2)
 
     def test_falha_publicacao_bloqueia_ack_ate_reenvio(self):
         op = self.enviar()
@@ -162,7 +163,7 @@ class TestMembros(unittest.TestCase):
 
     def test_retorno_recupera_sem_somar_duas_vezes(self):
         self.fe.suspender()
-        self.fe.ativar(replace(self.v, visao=2, replicas={1, 2}))
+        self.fe.ativar(self.v.com_ativos({1, 2}, visao=2))
         r1, r2 = ReplicaSimulada(1), ReplicaSimulada(2)
         op = self.enviar()
         for voto in r1.receber(op):
@@ -173,7 +174,6 @@ class TestMembros(unittest.TestCase):
         self.fe.preparar_replica(2)
         _, v, e = self.t.recuperacoes.get(timeout=1)
         r2.recuperar(e)
-        self.fe.confirmar_sincronizacao(2, v.epoca, v.visao, e.seq)
         op = self.enviar(2, 20)
         for rm in (r1, r2):
             for voto in rm.receber(op):
@@ -206,7 +206,7 @@ class TestMembros(unittest.TestCase):
     def test_falha_de_envio_nao_admite_replica(self):
         self.t.enviar_estado = Mock(side_effect=OSError('rede'))
         self.assertFalse(self.fe.preparar_replica(4))
-        self.assertFalse(self.dados.servidores[4])
+        self.assertNotIn(4, self.dados.servidores)
         self.assertFalse(self.fe.receber_nack(1, 0, 1, 1))
 
     def test_suspenso_nao_muda_membros(self):
@@ -219,7 +219,7 @@ class TestMembros(unittest.TestCase):
     def test_reativacao_respeita_tabela_atualizada_enquanto_rm(self):
         self.fe.suspender()
         nova = replace(self.v, epoca=3)
-        self.dados.set_servidores(nova, self.dados.servidores)
+        self.dados.instalar_visao(nova)
         with self.assertRaises(ValueError):
             self.fe.ativar(replace(self.v, epoca=2))
         self.assertFalse(self.fe._ativo)
@@ -268,8 +268,8 @@ class TestMembros(unittest.TestCase):
     def test_publicacao_nao_mantem_lock_do_estado(self):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=1) as pool:
-            def publicar(visao, tabela):
-                self.assertEqual(pool.submit(lambda: self.dados.servidores).result(timeout=1), tabela)
+            def publicar(visao):
+                self.assertEqual(pool.submit(lambda: self.dados.servidores).result(timeout=1), visao.servidores)
             self.t.propagar_topologia = publicar
             self.fe.informar_membro('falha', 3)
 

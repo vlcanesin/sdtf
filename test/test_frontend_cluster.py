@@ -84,7 +84,6 @@ class TestClusterSimulado(unittest.TestCase):
         _, visao, estado = self.t.recuperacoes.get(timeout=1)
         self.rs[2].recuperar(estado)
         self.rs[2].ativa = True
-        self.fe.confirmar_sincronizacao(3, visao.epoca, visao.visao, estado.seq)
         self.enviar(2)
         self.t.acks.get(timeout=2)
         self.assertEqual([r.soma for r in self.rs], [20, 20, 20])

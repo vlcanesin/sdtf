@@ -33,8 +33,8 @@ class TransporteFrontendUDP:
     def enviar_estado(self, replica, visao, estado):
         self._estado(replica, visao, estado)
 
-    def propagar_topologia(self, visao, servidores):
-        self._topologia(visao, servidores)
+    def propagar_topologia(self, visao):
+        self._topologia(visao)
 
     def enviar_ack(self, cliente, sessao, resultado):
         return self._enviar(P.pack_ack(sessao, resultado.id_req,
@@ -58,7 +58,7 @@ def propagar_por_multicast(sock, destino):
     Levanta OSError em falha; o Frontend mantém _topologia_pendente e
     tenta de novo em verificar_timeouts().
     """
-    def propagar(visao, *args):
+    def propagar(visao):
         log(f"descoberta_fe_ack enviado a {destino}")
         sock.sendto(P.pack_descoberta_fe_ack(visao), destino)
     return propagar

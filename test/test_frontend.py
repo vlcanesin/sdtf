@@ -36,9 +36,9 @@ class Transporte:
     def enviar_estado(self, replica, visao, estado):
         self.recuperacoes.put((replica, visao, estado))
 
-    def propagar_topologia(self, visao, servidores):
+    def propagar_topologia(self, visao):
         self.topologias.put(visao)
-        self.tabelas.put(servidores)
+        self.tabelas.put(visao.servidores)
 
 
 class TestFrontend(unittest.TestCase):
@@ -157,7 +157,7 @@ class TestFrontend(unittest.TestCase):
 
     def test_sem_replicas_nao_aceita(self):
         self.fe.suspender()
-        self.fe.ativar(replace(self.v, visao=2, replicas=frozenset()), EstadoRecuperado(0, 0, {}))
+        self.fe.ativar(self.v.com_ativos(set(), visao=2), EstadoRecuperado(0, 0, {}))
         self.assertEqual(self.enviar(), 'sem_replicas')
         self.assertTrue(self.fe.receber_descoberta(self.addr, self.sessao))
 

@@ -41,7 +41,7 @@ O servidor mantém duas estruturas **apenas em memória** (a persistência por r
 | `num_reqs` | Quantidade de requisições recebidas de todos os clientes |
 | `total_sum` | Valor total da soma acumulada |
 
-As informações de ambas as tabelas constam na classe `src.processamento.EstadoServidor`.
+As informações de ambas as tabelas constam na classe `src.cluster.estado.EstadoServidor`.
 
 **Detecção de mensagens repetidas:** o campo `last_req` permite identificar duplicatas comparando-o com o identificador recebido (`id == last_req + 1` → nova; `id < last_req + 1` → duplicada; `id > last_req + 1` → chegada fora de ordem -- impossível nesta implementação).
 

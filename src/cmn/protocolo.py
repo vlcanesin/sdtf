@@ -20,8 +20,8 @@ Mensagens (binárias, big-endian):
   Canal do cluster
   HB_FE             : [tipo=5][token]
   DESCOBERTA_FE     : [tipo=6]                                        (multicast, RM -> FE)
-  DESCOBERTA_FE_ACK : [tipo=7][epoca:u64][visao:u64][frontend:u32][replicas:u32 * n]
-                      (unicast na descoberta; só a visão)
+  DESCOBERTA_FE_ACK : [tipo=7][epoca:u64][visao:u64][frontend:u32][n:u32][(id:u32,ativo:u8) * n]
+                      (propagação da visão na descoberta, sem ACK dos RMs)
   ESTADO            : [tipo=8][epoca:u64][visao:u64][seq:u64][total_sum:u64][m:u32]
                       m * [ip:4s][porta:u16][sessao:16s][id_req:u64][valor:u64]
                           [num_reqs:u64][total_sum:u64]                (unicast, FE -> RM)
@@ -118,7 +118,6 @@ _NOVO_FE = struct.Struct('!BQ')
 # Formatos binários do canal intra-cluster.
 _HB = struct.Struct('!B')
 _DESCOBERTA_FE = struct.Struct('!B')
-_DESCOBERTA_FE_ACK = struct.Struct('!BQQI')
 _ANEL_CAB = struct.Struct('!BBQIIB')
 _ANEL_ACK = struct.Struct('!BBQII')
 _OPERACAO = struct.Struct('!BQQQ4sH16sQQ')
@@ -196,13 +195,9 @@ def pack_descoberta_fe():
 
 
 def pack_descoberta_fe_ack(visao):
-    """Serializa só a visão (VisaoCluster). Resposta unicast à descoberta;
-    a propagação da tabela de servidores usa ``pack_topologia``."""
-
-    replicas = sorted(visao.replicas)
-    return (_DESCOBERTA_FE_ACK.pack(MSG_DESCOBERTA_FE_ACK, visao.epoca, visao.visao,
-                                    visao.frontend)
-            + struct.pack(f"!{len(replicas)}I", *replicas))
+    """A resposta de descoberta carrega a visão completa, incluindo inativos."""
+    data = pack_topologia(visao.epoca, visao.visao, visao.frontend, visao.servidores)
+    return bytes([MSG_DESCOBERTA_FE_ACK]) + data[1:]
 
 
 def pack_estado(visao, estado):
@@ -325,13 +320,7 @@ def _un_descoberta_fe(data):
 
 
 def _un_descoberta_fe_ack(data):
-    if (len(data) < _DESCOBERTA_FE_ACK.size
-            or (len(data) - _DESCOBERTA_FE_ACK.size) % 4 != 0):
-        return None
-    _, epoca, visao, frontend = _DESCOBERTA_FE_ACK.unpack_from(data)
-    n = (len(data) - _DESCOBERTA_FE_ACK.size) // 4
-    replicas = struct.unpack_from(f"!{n}I", data, _DESCOBERTA_FE_ACK.size)
-    return (MSG_DESCOBERTA_FE_ACK, epoca, visao, frontend, frozenset(replicas))
+    return _un_topologia(data)
 
 
 def _un_anel(data):
@@ -396,9 +385,11 @@ def _un_topologia(data):
     if len(data) != _TOPO_CAB.size + n * _TOPO_ENT.size:
         return None
     pares = []
+    vistos = set()
     for s, ativo in _TOPO_ENT.iter_unpack(data[_TOPO_CAB.size:]):
-        if ativo not in (0, 1):
+        if ativo not in (0, 1) or s in vistos:
             return None
+        vistos.add(s)
         pares.append((s, bool(ativo)))
     return (tipo, epoca, visao, frontend, tuple(pares))
 
@@ -434,7 +425,7 @@ def unpack(data):
       NOVO_FE             (tipo, epoca)
       HB_FE               (tipo, token)
       DESCOBERTA_FE       (tipo,)
-      DESCOBERTA_FE_ACK   (tipo, epoca, visao, frontend, frozenset(replicas))
+      DESCOBERTA_FE_ACK   (tipo, epoca, visao, frontend, ((id, ativo), ...))
       ESTADO              (tipo, epoca, visao, seq, total_sum,
                            {(ip, porta, sessao): (id_req, valor, num_reqs, total_sum), ...})
       PARES               (tipo, frozenset(ids))

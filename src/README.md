@@ -132,7 +132,7 @@ na mesma porta escolhida pelo teste.
 **Teste padrão**
 
 ``` bash
-python -m src.teste_local
+python -m src.testes.teste_local
 ```
 
 Utiliza 4 clientes, com 500 requisições por cliente e sem perda
@@ -141,7 +141,7 @@ simulada.
 **Personalizar clientes e requisições**
 
 ``` bash
-python -m src.teste_local 4 500
+python -m src.testes.teste_local 4 500
 ```
 
 Os argumentos representam:
@@ -152,7 +152,7 @@ Os argumentos representam:
 **Teste com perda simulada de pacotes**
 
 ``` bash
-python -m src.teste_local 4 500 0.2
+python -m src.testes.teste_local 4 500 0.2
 ```
 
 O terceiro argumento define a fração de perda simulada: `0.2`
@@ -847,26 +847,27 @@ duplicatas usam a mesma operação, sem criar outra thread ou sequência.
 
 ### 7.1. Estado compartilhado e tabela de servidores
 
-`src.estado.EstadoServidor` é compartilhado pelos serviços FE e RM. O loop do
+`src.cluster.estado.EstadoServidor` é compartilhado pelos serviços FE e RM. O loop do
 servidor fornece a mesma instância ao trocar de papel, após suspender o serviço
 anterior. Seu lock reentrante protege clientes, acumuladores e membros.
 
-`estado.servidores` retorna uma fotografia imutável de `ID -> ativo`, incluindo
-servidores inativos. O ID é o inteiro correspondente ao IPv4, por exemplo
-`int(ipaddress.IPv4Address(ip))`. `servidores_ativos` retorna somente os IDs
-ativos, incluindo o FE. `VisaoCluster` identifica época, revisão, FE e RMs aptos
-a votar; o FE não conta como réplica.
+`VisaoCluster.servidores` é a única tabela de `ID -> ativo`, incluindo os IDs
+inativos. A visão também identifica época, revisão e FE. O ID é o inteiro
+correspondente ao IPv4, por exemplo `int(ipaddress.IPv4Address(ip))`.
+`visao.replicas` calcula os RMs ativos a partir dessa tabela, excluindo o FE.
+`estado.servidores` é apenas um acesso à mesma tabela imutável, sem cópia armazenada;
+`estado.servidores_ativos` inclui o FE entre os ativos.
 
-`registrar_servidor(id)` cria uma entrada inativa, sem apagar entradas anteriores.
-`atualizar_visao(visao)` muda as flags de IDs já conhecidos. No RM,
-`set_servidores(visao, tabela)` instala a tabela recebida e a visão juntas:
-ignora versões antigas, aceita repetições idênticas e rejeita conflitos de versão,
-flags inválidas ou perda de IDs conhecidos. A origem deve ser validada pelo receptor.
+`estado.instalar_visao(visao, origem=None)` instala a tabela e sua versão juntas.
+Ignora versões antigas, aceita repetições idênticas e rejeita conflitos na mesma
+versão. IDs conhecidos omitidos pela nova visão são preservados como inativos.
+O receptor valida o IP de origem contra o ID do FE anunciado. O anel consulta
+todos os IDs conhecidos, inclusive inativos, para procurar os nós que respondem.
 
 Novos IDs vêm da descoberta, da tabela propagada ou da visão inicial fornecida
 pelo coordenador após descoberta/recuperação. Respostas de operação e NACKs de
 servidores desconhecidos não criam entradas. Um servidor inativo só volta a votar
-após descoberta e sincronização; uma resposta atrasada não o reativa.
+após uma nova descoberta; uma resposta atrasada não o reativa.
 
 `snapshot()` copia sequência, soma global e último resultado por `(IP, porta, UUID)`.
 Não guarda histórico. `instalar(snapshot)` valida o prefixo e impede perder
@@ -887,6 +888,10 @@ Conserva os votos já recebidos dos sobreviventes para a mesma operação e só
 confirma após a publicação da topologia. Respostas de revisões antigas são
 ignoradas; sequências, sessões, IDs e valores dos pedidos permanecem iguais.
 
+O número de respostas recebidas não é o número mínimo de votos concordantes.
+A maioria continua sendo `quantidade_de_RMs_ativos // 2 + 1`, recalculada após
+a remoção dos ausentes. O FE não participa como réplica.
+
 Respostas divergentes não são ausência. O FE só confirma se houver maioria
 concordante; sem concordância, mantém a operação pendente. Um NACK solicita o
 prefixo confirmado completo, não vale como voto nem renova o prazo de resposta.
@@ -903,12 +908,16 @@ ao serviço de eleição e seus parâmetros precisam ser validados com o Víctor
 `ConfigFrontend` usa `timeout_resposta`/`SD_FE_RESPOSTA_S`; o antigo `timeout_rm`
 foi removido, e `SD_TIMEOUT_RM_S` não controla mais as operações do FE.
 
-Para ingresso/retorno, a descoberta chama `fe.preparar_replica(id)`. O FE registra
-e propaga a entrada inativa, envia o estado confirmado e aguarda
-`confirmar_sincronizacao(id, epoca, visao, seq)`. Se novas somas foram confirmadas,
-envia um snapshot atualizado. Só então ativa o RM e propaga novamente. Mudanças
-de visão invalidam confirmações de sincronização anteriores; a descoberta deve
-repetir a preparação quando necessário.
+Para ingresso/retorno, a descoberta chama `fe.preparar_replica(id)`. O FE envia
+o estado confirmado ao RM por unicast e publica a nova visão com esse RM ativo.
+Não espera uma confirmação adicional de sincronização. Uma descoberta repetida
+reenvia estado e visão, sem criar outro registro nem avançar a revisão se o RM
+já estiver ativo. Falha local ao enviar o estado não admite o novo membro.
+
+O RM só conclui a descoberta quando recebeu estado e visão da mesma versão e
+origem, em qualquer ordem. Se faltar um deles, repete a descoberta. Essa política
+segue a simplificação combinada pelo grupo; o envio local bem-sucedido não prova
+a instalação remota. O processamento do RM deve aguardar o término da descoberta.
 
 Sem RMs, o FE permanece ativo, responde à descoberta de clientes e repete ACKs
 já confirmados. Não admite novas somas nem confirma pedidos pendentes sem votos;
@@ -927,40 +936,30 @@ receptor por socket; FE e heartbeat não devem disputar o recebimento do mesmo c
 | `receber_requisicao(cliente, sessao, id_req, valor)` | Admite pedido decodificado, sem esperar respostas na thread de recepção. |
 | `receber_resposta(resposta)` | Recebe voto de RM com origem validada. |
 | `verificar_timeouts()` | Atualiza ausentes e repete publicação pendente; também é chamado pelos trabalhadores. |
-| `preparar_replica(id)` | Entrada para a descoberta registrar e iniciar sincronização do servidor. |
-| `confirmar_sincronizacao(id, epoca, visao, seq)` | Libera o RM para votar após instalar o estado atual. |
+| `preparar_replica(id)` | Envia estado ao RM e publica a visão com ele ativo, sem confirmação extra. |
 | `informar_membro('falha', id)` | Permite ao nó notificar remoção explicitamente. |
 | `receber_nack(id, seq, epoca, visao)` | Envia prefixo confirmado completo, incluindo deduplicação. |
-| `estado.set_servidores(visao, tabela)` | Instala no RM a tabela propagada por um FE cuja origem foi validada. |
+| `estado.instalar_visao(visao, origem=None)` | Instala a visão completa recebida de um FE cuja origem foi validada. |
 
 `TransporteFrontendUDP(socket_clientes, enviar_operacao, enviar_estado,
 propagar_topologia)` mantém o formato dos pacotes de clientes. Os callbacks do
-cluster recebem `operacao`, `(id, visao, snapshot)` e **`(visao, servidores)`**,
-respectivamente. O último mudou de assinatura para incluir todos os IDs e flags,
-inclusive os inativos. A tabela fornecida é uma cópia imutável.
+cluster recebem `operacao`, `(id, visao, snapshot)` e `visao`, respectivamente.
+A tabela com todos os IDs e flags já pertence à visão.
+
+`enviar_estado_unicast(socket, endereco_de)` monta o callback de transferência de
+estado; `propagar_por_multicast(socket, destino)` monta o de topologia.
+Estado e topologia continuam sendo mensagens separadas. `DESCOBERTA_FE_ACK`
+passa a transportar IDs e flags, no mesmo formato de tabela de `TOPOLOGIA`.
+Todos os processos do cluster precisam usar essa versão do protocolo juntos.
 
 Os callbacks devem retornar rapidamente e não chamar mudanças de papel ou membros
 de forma reentrante. Rede, escrita e espera não mantêm o lock do estado. Falha local
 ao publicar a tabela bloqueia admissões e confirmações até o reenvio. A entrega
-multicast da topologia e a serialização da tabela ainda pertencem ao transporte
-do cluster; concluir um callback não prova que os demais nós receberam o pacote.
+multicast da topologia não exige ACK dos RMs; concluir um callback não prova
+que os demais nós receberam o pacote.
 
 ### 7.4. Execução, validação e pendências
 
-Seguindo a organização em módulos, execute na raiz do repositório:
-
-```bash
-python3 -m src.servidor 4000
-python3 -m src.cliente 4000 127.0.0.1
-python3 -m src.teste_cluster --udp
-```
-
-`servidor.py` ainda executa a Parte 1. O frontend é testado como componente, com
-réplicas e promoções simuladas. A suíte cobre registro/propagação da tabela, espera
-por todos os RMs, prazo absoluto, remoção e retorno, divergências, deduplicação,
-concorrência, redescoberta do cliente e UDP local.
-
-Faltam a ligação à FSM real, descoberta de servidores (Víctor), codec/multicast do
-cluster, transferência de estado em rede e integração com a replicação (Vitor).
-Os testes Windows não comprovam tempo de detecção, eleição ou multicast no Linux.
-Os scripts manuais de heartbeat da branch de eleição são separados desta suíte.
+`servidor.py` ainda executa a Parte 1. Falta conectar os serviços à FSM
+do programa principal e à replicação de somas. Os testes do frontend
+usam réplicas simuladas; a demonstração integrada no Linux permanece necessária.
