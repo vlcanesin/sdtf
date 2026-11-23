@@ -1000,6 +1000,11 @@ Com `--udp`, também testa a descoberta real entre FE e RM, transferência de es
 repetição após perda de um dos pacotes e chegada da topologia antes do estado.
 O anel real é testado em unicast local, elegendo o maior IP que responde,
 consultando um ID marcado como inativo e elegendo o único sobrevivente.
+O transporte também é testado com cliente e RM simulado comunicando por UDP:
+pedido duplicado, operação/resposta perdida, recuperação por NACK preservando a
+deduplicação e voto com IP incompatível. Um teste adicional envia uma operação
+por multicast real em loopback. Em 22/11/2026, os 105 testes passaram no Windows.
+
 A main já contém descoberta, heartbeat, anel e os codecs de estado/topologia.
 Ainda falta conectá-los à FSM no programa principal e à replicação de somas.
 O exemplo manual `test/eleicao/test_anel.py` usa serviços FE/RM simplificados;

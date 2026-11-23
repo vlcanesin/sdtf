@@ -22,8 +22,8 @@ def main():
              'test_transporte_frontend']
     if args.udp:
         nomes += ['test_frontend_udp', 'test_sessoes_udp', 'test_descoberta_cluster_udp',
-                  'test_anel_udp']
-    print('Réplicas de soma simuladas; --udp testa descoberta e anel unicast locais. '
+                  'test_anel_udp', 'test_transporte_cluster_udp']
+    print('Réplicas de soma simuladas; --udp testa transporte, descoberta, anel e multicast locais. '
           'Não valida multicast/heartbeat no laboratório.', flush=True)
     suite = unittest.defaultTestLoader.loadTestsFromNames(nomes)
     resultado = unittest.TextTestRunner(verbosity=2).run(suite)
