@@ -135,6 +135,7 @@ _TOPO_ENT = struct.Struct('!IB')
 
 # Quantos servidores cabem na mensagem de topologia.
 MAX_SERVIDORES_TOPOLOGIA = (MAX_DATAGRAMA_CLUSTER - _TOPO_CAB.size) // _TOPO_ENT.size
+MAX_CLIENTES_ESTADO = (MAX_DATAGRAMA_CLUSTER - _ESTADO_CAB.size) // _ESTADO_ENT.size
 
 
 # ----------------------------------------------------------------------------
@@ -210,14 +211,14 @@ def pack_estado(visao, estado):
     O destino é definido pelo endereço de envio (unicast), não pela mensagem.
     Levanta OSError se não couber em MAX_DATAGRAMA."""
 
+    if len(estado.clientes) > MAX_CLIENTES_ESTADO:
+        raise OSError(f"Numero de clientes da tabela ({len(estado.clientes)}) excede limite ({MAX_CLIENTES_ESTADO})")
     corpo = b''.join(
         _ESTADO_ENT.pack(socket.inet_aton(ip), porta, sessao.bytes,
                          r.id_req, r.valor, r.num_reqs, r.total_sum)
         for (ip, porta, sessao), r in estado.clientes.items())
     data = _ESTADO_CAB.pack(MSG_ESTADO, visao.epoca, visao.visao,
                             estado.seq, estado.total_sum, len(estado.clientes)) + corpo
-    if len(data) > MAX_DATAGRAMA:
-        raise OSError(f"Estado de {len(data)} bytes excede um datagrama UDP")
     return data
 
 
