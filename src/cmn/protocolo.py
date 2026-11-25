@@ -42,7 +42,7 @@ import random
 import socket
 import struct
 from uuid import UUID
-from enum import IntEnum, global_enum
+from enum import IntEnum
 
 from src.config import ler_configuracao
 from src.utils import log, logs_ativos
@@ -50,8 +50,9 @@ from src.utils import log, logs_ativos
 
 # Identificadores dos tipos de mensagem do protocolo.
 # Novos tipos são adicionados ao final, sem alterar os valores existentes.
-Mensagem = global_enum(
-    IntEnum("Mensagem", [
+Mensagem = IntEnum(
+    "Mensagem", 
+    [
         "MSG_DESCOBERTA",
         "MSG_DESCOBERTA_ACK",
         "MSG_REQUISICAO",
@@ -72,7 +73,8 @@ Mensagem = global_enum(
         "MSG_NACK",
         "MSG_TOPOLOGIA",
         "MSG_CONSULTA_ESTADO",
-    ], start=1)
+    ], 
+    start=1
 )
 
 # Disponibiliza os identificadores como constantes.
