@@ -12,11 +12,13 @@ from src.cluster.frontend import Frontend, ConfigFrontend, VisaoCluster, EstadoR
 from src.cluster.transporte_frontend import TransporteFrontendUDP, encaminhar_cliente
 from src.cmn.processamento import ProcessamentoCliente
 from src.cmn.descoberta import descobrir_servidor
+from src.cmn import protocolo as P
 from simulador_cluster import ReplicaSimulada
 
 
 class ServidorTeste:
-    def __init__(self, replicas, epoca, estado, perder_ack=False, perder_operacao=False):
+    def __init__(self, replicas, epoca, estado, perder_ack=False, perder_operacao=False,
+                 membros=None):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(('127.0.0.1', 0))
         self.sock.settimeout(0.05)
@@ -29,7 +31,7 @@ class ServidorTeste:
         self.replicas = replicas
         self.perder_operacao = perder_operacao
         self.fe = Frontend(transporte, Mock(), ConfigFrontend(retransmissao=0.02))
-        self.fe.ativar(VisaoCluster(epoca, 1, 9, {1, 2, 3}), estado)
+        self.fe.ativar(VisaoCluster(epoca, 1, 9, {1, 2, 3} if membros is None else membros), estado)
         if perder_ack:
             def descartar(*args):
                 self.recebida.set()
@@ -131,6 +133,25 @@ class TestFrontendUDP(unittest.TestCase):
 
     def test_queda_apos_quorum_antes_do_ack(self):
         self.exercitar_failover(False)
+
+    def test_cliente_descobre_fe_isolado_e_reenvia_sem_duplicar(self):
+        servidor = ServidorTeste([], 1, EstadoRecuperado(0, 0, {}), membros=set())
+        self.addCleanup(servidor.fechar)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(sock.close)
+        sock.bind(('127.0.0.1', 0))
+        sessao, ui = uuid4(), Mock()
+        destino = descobrir_servidor(sock, servidor.addr[1], sessao, '127.0.0.1', intervalo=0.1)
+        cliente = ProcessamentoCliente(sock, destino, ui, sessao, timeout=0.2)
+        cliente.enviar(7)
+        ui.resposta.assert_called_with(destino[0], 1, 7, 1, 7)
+        sock.sendto(P.pack_requisicao(sessao, 1, 7), destino)
+        msg = P.unpack(sock.recvfrom(65535)[0])
+        self.assertEqual(msg, (P.MSG_ACK, sessao, 1, 1, 7))
+        cliente.enviar(5)
+        ui.resposta.assert_called_with(destino[0], 2, 5, 2, 12)
+        self.assertEqual((servidor.fe.estado().seq, servidor.fe.estado().total_sum), (2, 12))
+        self.assertFalse(servidor.erros + servidor.fe.erros)
 
 
 if __name__ == '__main__':

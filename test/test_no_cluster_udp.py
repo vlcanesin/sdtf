@@ -163,3 +163,20 @@ class TestNoClusterUDP(unittest.TestCase):
         self.esperar(lambda: 'sincronizado seq=1' in self.log(self.ips[0]))
         sock, sessao, _, _ = pedido
         self.assertEqual(self.somar(self.ips[-1], [(sock, sessao, 2, 8)])[0][4], 20)
+
+    def test_unico_sobrevivente_e_retorno_a_replicacao(self):
+        pedido = (self.cliente(), uuid4(), 1, 7)
+        original = self.somar(self.ips[-1], [pedido])[0]
+        self.derrubar(self.ips[-1], abrupta=True)
+        self.esperar_fe(self.ips[-2])
+        self.esperar(lambda: self.log(self.ips[0]).count('sincronizado') >= 2)
+        self.derrubar(self.ips[-2], abrupta=True)
+        self.esperar_fe(self.ips[0])
+        self.assertEqual(self.somar(self.ips[0], [pedido])[0], original)
+        sock, sessao, _, _ = pedido
+        isolado = self.somar(self.ips[0], [(sock, sessao, 2, 5)])[0]
+        self.assertEqual(isolado[3:], (2, 12))
+        self.iniciar(self.ips[-1])
+        self.esperar(lambda: 'sincronizado seq=2' in self.log(self.ips[-1]))
+        self.assertEqual(self.somar(self.ips[0], [(sock, sessao, 2, 5)])[0], isolado)
+        self.assertEqual(self.somar(self.ips[0], [(sock, sessao, 3, 8)])[0][3:], (3, 20))

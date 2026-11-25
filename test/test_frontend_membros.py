@@ -86,14 +86,15 @@ class TestMembros(unittest.TestCase):
         self.assertEqual(self.t.acks.get(timeout=2)[2].total_sum, 10)
         self.assertEqual(self.fe._quorum, 1)
 
-    def test_sem_respostas_nao_inventa_resultado(self):
+    def test_sem_respostas_remove_rms_e_aplica_no_unico_servidor(self):
         self.enviar()
         self.assertEqual(self.avancar(0.05), {1, 2, 3})
         self.assertTrue(self.fe._ativo)
         self.assertEqual(self.dados.servidores_ativos, {9})
-        self.assertTrue(self.t.acks.empty())
-        self.assertEqual(self.dados.num_reqs, 0)
-        self.assertIn(1, self.fe._pendentes)
+        resultado = self.t.acks.get(timeout=2)[2]
+        self.assertEqual((resultado.num_reqs, resultado.total_sum), (1, 10))
+        self.assertEqual(self.dados.num_reqs, 1)
+        self.assertNotIn(1, self.fe._pendentes)
 
     def test_todos_respondem_divergentes_sem_maioria_nao_confirma(self):
         op = self.enviar()

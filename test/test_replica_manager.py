@@ -164,6 +164,38 @@ class TestReplicaManager(unittest.TestCase):
         self.assertEqual(self.receber(self.op(1)), 'inativo')
         self.assertEqual(self.estado.num_reqs, 0)
 
+    def test_topologia_antiga_nao_suspende_nem_descarta_pendencias(self):
+        atual = replace(self.visao, epoca=2, visao=3)
+        self.estado.instalar_visao(atual, ORIGEM)
+        self.receber(self.op(2, epoca=2, visao=3))
+        for antiga in (replace(atual, visao=2, servidores={FE: True, RM: False}),
+                       replace(atual, epoca=1, visao=99, servidores={FE: True})):
+            self.assertFalse(self.rm.atualizar_topologia(antiga, ORIGEM))
+            self.assertTrue(self.rm.ativo)
+            self.assertIn(2, self.rm.pendentes)
+            self.assertEqual(self.estado.visao, atual)
+        self.receber(self.op(1, epoca=2, visao=3))
+        self.aguardar(2)
+        self.assertEqual(self.estado.total_sum, 14)
+
+    def test_topologia_conflitante_nao_suspende_rm(self):
+        self.receber(self.op(2))
+        conflito = replace(self.visao, servidores={FE: True, RM: False})
+        with self.assertRaises(ValueError):
+            self.rm.atualizar_topologia(conflito, ORIGEM)
+        self.assertTrue(self.rm.ativo)
+        self.assertIn(2, self.rm.pendentes)
+        self.assertEqual(self.estado.visao, self.visao)
+
+    def test_remocao_valida_suspende_rm_e_limpa_pendencias(self):
+        self.receber(self.op(2))
+        nova = replace(self.visao, visao=2, servidores={FE: True, RM: False})
+        self.assertTrue(self.rm.atualizar_topologia(nova, ORIGEM))
+        self.assertFalse(self.rm.ativo)
+        self.assertFalse(self.rm._threads)
+        self.assertFalse(self.rm.pendentes)
+        self.assertEqual(self.estado.visao, nova)
+
     def test_erro_envio_nao_desfaz_soma(self):
         self.transporte.enviar_resposta.side_effect = OSError('perda local')
         self.receber(self.op(1))

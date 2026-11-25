@@ -35,8 +35,8 @@ No ACK, id_req é o ÚLTIMO id processado para aquele cliente (que coincide com
 o id da requisição quando ela acabou de ser processada ou é duplicata).
 
 O ESTADO é sempre um único datagrama UDP unicast; o destino é o endereço de
-envio, não a mensagem. A fragmentação é delegada ao IP. Se não couber em
-MAX_DATAGRAMA, ``pack_estado`` levanta OSError.
+envio, não a mensagem. Não há fragmentação na aplicação. Se não couber em
+MAX_DATAGRAMA_CLUSTER, ``pack_estado`` levanta OSError.
 """
 import random
 import socket
@@ -135,6 +135,7 @@ _TOPO_ENT = struct.Struct('!IB')
 
 # Quantos servidores cabem na mensagem de topologia.
 MAX_SERVIDORES_TOPOLOGIA = (MAX_DATAGRAMA_CLUSTER - _TOPO_CAB.size) // _TOPO_ENT.size
+# A tabela completa deve caber no limite do cluster: 25 sessões com 1.400 bytes.
 MAX_CLIENTES_ESTADO = (MAX_DATAGRAMA_CLUSTER - _ESTADO_CAB.size) // _ESTADO_ENT.size
 
 
@@ -209,7 +210,7 @@ def pack_descoberta_fe_ack(visao):
 def pack_estado(visao, estado):
     """Serializa a tabela completa (EstadoRecuperado) em um único datagrama.
     O destino é definido pelo endereço de envio (unicast), não pela mensagem.
-    Levanta OSError se não couber em MAX_DATAGRAMA."""
+    Levanta OSError se não couber em MAX_DATAGRAMA_CLUSTER."""
 
     if len(estado.clientes) > MAX_CLIENTES_ESTADO:
         raise OSError(f"Numero de clientes da tabela ({len(estado.clientes)}) excede limite ({MAX_CLIENTES_ESTADO})")

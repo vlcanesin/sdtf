@@ -843,7 +843,8 @@ necessário seguir um padrão específico exigido pelo trabalho.
 O comando `python3 -m src.servidor 4000` inicia um nó com descoberta, eleição
 em anel, heartbeat e replicação ativa. O FE sequencia até 64 operações de
 clientes diferentes; cada cliente continua com uma requisição pendente por sessão.
-O FE não calcula como réplica: atualiza seu estado quando confirma os votos.
+Com RMs ativos, o FE atualiza seu estado quando confirma os votos, sem votar
+como réplica. Sem RMs, aplica as somas localmente para manter o atendimento.
 
 ### 7.1. Executar em Linux
 
@@ -936,15 +937,23 @@ RM; `SD_LOG_OPS_MAX` não controla esse buffer.
 
 O FE espera todos os RMs até o prazo; então remove ausentes, publica a nova
 visão e exige maioria concordante dos remanescentes. Votos divergentes não são
-ausência. Sem réplicas, continua respondendo à descoberta e repetindo ACKs já
-confirmados, mas não admite novas somas. Os parâmetros de heartbeat permanecem
-separados do prazo de respostas às operações.
+ausência. Os parâmetros de heartbeat permanecem separados do prazo de respostas
+às operações.
+
+Sem RMs ativos, o FE aplica novas somas e pedidos pendentes localmente, na ordem
+global, após publicar a topologia. Preserva a soma em 64 bits e grava o resultado
+por sessão antes do ACK, para que uma retransmissão não some novamente. O ingresso
+de um RM envia esse estado e faz o FE voltar a exigir votos. A barreira de emissão
+impede confirmar uma soma local entre o snapshot de ingresso e a mudança de visão.
+Esse modo pressupõe um único FE ativo; não resolve partições de rede nem perda
+do último estado em memória.
 
 Para ingresso e retorno, o RM só ativa após receber snapshot e topologia da mesma
 versão e origem, em qualquer ordem. Se faltar um dos pacotes, repete a descoberta.
 Não existe ACK adicional de sincronização. Revisões na mesma época preservam
 operações compatíveis no buffer; eleição ou mudança de época suspende e aguarda
-os trabalhadores antes de limpar as pendências.
+os trabalhadores antes de limpar as pendências. Uma topologia antiga ou
+conflitante é rejeitada antes de suspender o RM, preservando suas pendências.
 
 ### 7.3. Eleição e limite da recuperação implementada
 
@@ -969,10 +978,16 @@ de prefixos diferentes: a queda do FE durante aplicação parcial pode deixar o
 serviço bloqueado. Essa é uma limitação deliberada do escopo acordado, e não uma
 garantia de continuidade para qualquer instante de falha.
 
-O estado permanece em memória. A transferência usa um único datagrama de até
-65.507 bytes; tabelas que ultrapassem esse tamanho exigem fragmentação na aplicação,
-ainda não implementada. O processamento normal não mantém um log por operação,
-mas a tabela de sessões cresce conforme novas sessões são registradas.
+O estado permanece em memória. A transferência usa um único datagrama UDP/IPv4
+de até 1.400 bytes (`MAX_DATAGRAMA_CLUSTER`), comportando 25 sessões acumuladas:
+37 bytes de cabeçalho e 54 por entrada. Com 25 sessões, são 1.387 bytes; com 26,
+seriam 1.441 e o envio é rejeitado, sem truncar a deduplicação. Não há fragmentação
+na aplicação. Esse limite foi mantido para simplificar a implementação da entrega.
+Ele restringe a transferência de estado no ingresso, na recuperação e após eleição,
+não a quantidade de pedidos por sessão. Novas execuções de clientes geram novas
+sessões, que permanecem na tabela mesmo após o cliente encerrar. Por isso, poucas
+máquinas também podem atingir o limite; a demonstração deve considerar as sessões
+acumuladas durante a execução do cluster.
 
 ### 7.4. Alterações fora do RM
 
@@ -1011,3 +1026,8 @@ pedidos simultâneos, perder o FE, eleger outro, repetir um pedido sem somá-lo 
 novo e continuar a soma. Outro cenário derruba e reinicia uma réplica. Esses testes
 não substituem medição de vazão, consumo de threads e calibração dos tempos na rede
 do laboratório, nem demonstram recuperação de prefixos divergentes.
+
+Os testes de continuidade também cobrem o FE isolado, concorrência, ACK perdido,
+saída do último RM e retorno à replicação. Os testes de topologia verificam que
+versões antigas ou conflitantes não suspendem o RM. A transferência de estado
+é verificada com 25 sessões e rejeição de 26, sem perda de entradas da tabela.

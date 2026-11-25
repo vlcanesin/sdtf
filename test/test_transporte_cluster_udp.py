@@ -114,6 +114,24 @@ class TestTransporteClusterUDP(unittest.TestCase):
         self.assertEqual(self.replica.prefixos, [(1, 10)])
         self.assertEqual(self.fe.estado().seq, 1)
 
+    def test_snapshot_no_limite_por_udp_preserva_todas_as_sessoes(self):
+        from src.cluster.estado import ResultadoCliente
+        # Exercita o transporte real inclusive no maior snapshot que cabe.
+        for n in (1, P.MAX_CLIENTES_ESTADO):
+            with self.subTest(sessoes=n):
+                estado = EstadoServidor()
+                for i in range(1, n + 1):
+                    estado.confirmar(('127.0.0.1', 5000, uuid4()),
+                                     ResultadoCliente(1, 1, i, i))
+                visao = VisaoCluster(1, 1, ip_para_id('127.0.0.1'), {self.id_rm})
+                enviar_estado_unicast(self.cluster, lambda _: self.rm.getsockname())(
+                    self.id_rm, visao, estado.snapshot())
+                msg, _ = self.receber(self.rm, P.MSG_ESTADO)
+                destino = EstadoServidor()
+                destino.instalar_visao(visao, self.cluster.getsockname())
+                self.assertEqual(aplicar_estado(destino, msg), (1, 1, n))
+                self.assertEqual(destino.snapshot(), estado.snapshot())
+
     def test_operacao_perdida_e_reenviada_com_mesma_identidade(self):
         self.pedido()
         perdida = self.operacao()
