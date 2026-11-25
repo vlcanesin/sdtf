@@ -1,4 +1,3 @@
-
 """utils.py - Funções auxiliares compartilhadas por todo o projeto.
 
 Parte 1: registro de logs e configuração de saída.
@@ -7,12 +6,9 @@ e criação dos sockets UDP e multicast.
 """
 import ipaddress
 import os
-import ipaddress
 import socket
 import struct
 import sys
-
-from src.config import ler_configuracao
 
 
 # Controla a exibição dos logs durante a execução.
@@ -75,12 +71,10 @@ def id_para_ip(id_servidor):
 def ip_local(ip_configurado=None):
     """IPv4 deste servidor.
 
-    Ordem: argumento, ``SD_IP_LOCAL`` (.env/ambiente), rota padrão do sistema
-    (um ``connect`` em UDP escolhe a interface sem enviar nenhum pacote) e, por
-    último, 127.0.0.1.
+    Ordem: argumento (``ConfigCluster.ip_local``, vindo de ``SD_IP_LOCAL``),
+    rota padrão do sistema (um ``connect`` em UDP escolhe a interface sem
+    enviar nenhum pacote) e, por último, 127.0.0.1.
     """
-    if ip_configurado is None:
-        ip_configurado = ler_configuracao().get('SD_IP_LOCAL', '').strip() or None
     if ip_configurado:
         return str(ipaddress.IPv4Address(ip_configurado))
 
@@ -127,13 +121,12 @@ def criar_socket_udp(porta=0, ip='', broadcast=False, rcvbuf=None):
     return sock
 
 
-def criar_socket_multicast(grupo, porta, interface='0.0.0.0', ttl=1,
-                           rcvbuf=None, loopback=True):
+def criar_socket_multicast(grupo, porta, interface='0.0.0.0', ttl=1, rcvbuf=None):
     """Socket UDP que recebe e envia no grupo multicast ``grupo:porta``.
 
-    ``loopback=True`` entrega ao próprio nó o que ele envia (o Heartbeat ignora
-    o próprio pacote pelo token). Vários servidores na mesma máquina podem
-    participar do mesmo grupo graças a SO_REUSEADDR/SO_REUSEPORT.
+    O loopback multicast fica ativo: o nó recebe o que ele mesmo envia (o
+    Heartbeat ignora o próprio pacote pelo token). Vários servidores na mesma
+    máquina podem participar do mesmo grupo graças a SO_REUSEADDR/SO_REUSEPORT.
     """
     # Verifica se o endereço informado pertence à faixa multicast.
     if not ipaddress.IPv4Address(grupo).is_multicast:
@@ -158,7 +151,7 @@ def criar_socket_multicast(grupo, porta, interface='0.0.0.0', ttl=1,
 
         # Configura o alcance e a entrega local dos pacotes multicast.
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, ttl)
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1 if loopback else 0)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
 
         # Define a interface de rede utilizada pelo multicast.
         if interface != '0.0.0.0':

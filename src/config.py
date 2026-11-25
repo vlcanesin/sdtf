@@ -1,4 +1,3 @@
-
 """Constantes do .env local; variáveis do ambiente têm precedência.
 
 Parte 1: leitura da configuração e parâmetros do cliente.
@@ -103,12 +102,10 @@ class ConfigCluster:
     # Intervalos para detecção de falhas.
     heartbeat_s: float = 0.3
     timeout_fe_s: float = 1.5
-    timeout_rm_s: float = 1.5
 
-    # Configurações de eleição e inicialização.
+    # Configurações de eleição.
     timeout_eleicao_s: float = 0.3
     eleicao_tentativas: int = 2
-    bootstrap_s: float = 2.0
 
     # Configurações de rede.
     porta_cluster_offset: int = 1
@@ -117,7 +114,6 @@ class ConfigCluster:
     peers: tuple = ()
 
     # Limites e intervalos da replicação.
-    log_ops_max: int = 200000
     nack_espera_s: float = 0.02
     retransmissao_s: float = 0.05
     fe_resposta_s: float = 0.1
@@ -132,9 +128,8 @@ class ConfigCluster:
 
     def __post_init__(self):
         # Valida os intervalos de tempo.
-        positivos = ('heartbeat_s', 'timeout_fe_s', 'timeout_rm_s', 'timeout_eleicao_s',
-                     'bootstrap_s', 'nack_espera_s', 'retransmissao_s', 'fe_resposta_s',
-                     'sync_timeout_s')
+        positivos = ('heartbeat_s', 'timeout_fe_s', 'timeout_eleicao_s',
+                     'nack_espera_s', 'retransmissao_s', 'fe_resposta_s', 'sync_timeout_s')
         for nome in positivos:
             valor = getattr(self, nome)
             if not math.isfinite(valor) or valor <= 0:
@@ -142,7 +137,7 @@ class ConfigCluster:
 
         # Valida limites que devem ser inteiros positivos.
         for nome in ('eleicao_tentativas', 'porta_cluster_offset', 'rcvbuf',
-                     'log_ops_max', 'fe_max_pendentes', 'rm_max_pendentes'):
+                     'fe_max_pendentes', 'rm_max_pendentes'):
             valor = getattr(self, nome)
             if type(valor) is not int or valor < 1:
                 raise ValueError(f'{nome} deve ser um inteiro >= 1')
@@ -151,15 +146,15 @@ class ConfigCluster:
             raise ValueError('multicast_ttl deve estar entre 1 e 255')
 
         # Evita declarar falha por causa de um único heartbeat perdido.
-        if self.timeout_fe_s <= self.heartbeat_s or self.timeout_rm_s <= self.heartbeat_s:
-            raise ValueError('Os timeouts de falha devem ser maiores que o intervalo de heartbeat')
+        if self.timeout_fe_s <= self.heartbeat_s:
+            raise ValueError('O timeout do FE deve ser maior que o intervalo de heartbeat')
 
     @property
     def heartbeat_tentativas(self):
         """Heartbeats consecutivos perdidos até declarar falha.
 
-        Compatível com ``Heartbeat(fsm, sock, grupo, intervalo, tentativas)``,
-        cujo limite é ``intervalo * tentativas`` (>= ``timeout_fe_s``).
+        Usado por ``Heartbeat(fsm, sock, grupo, intervalo, tentativas)``, cujo
+        limite é ``intervalo * tentativas`` (>= ``timeout_fe_s``).
         """
         return max(1, math.ceil(round(self.timeout_fe_s / self.heartbeat_s, 9)))
 
@@ -173,15 +168,12 @@ def parametros_cluster(valores=None):
     return ConfigCluster(
         heartbeat_s=_ler(v, 'SD_HEARTBEAT_S', padrao.heartbeat_s, _float),
         timeout_fe_s=_ler(v, 'SD_TIMEOUT_FE_S', padrao.timeout_fe_s, _float),
-        timeout_rm_s=_ler(v, 'SD_TIMEOUT_RM_S', padrao.timeout_rm_s, _float),
         timeout_eleicao_s=_ler(v, 'SD_TIMEOUT_ELEICAO_S', padrao.timeout_eleicao_s, _float),
         eleicao_tentativas=_ler(v, 'SD_ELEICAO_TENTATIVAS', padrao.eleicao_tentativas, int),
-        bootstrap_s=_ler(v, 'SD_BOOTSTRAP_S', padrao.bootstrap_s, _float),
         porta_cluster_offset=_ler(v, 'SD_PORTA_CLUSTER_OFFSET', padrao.porta_cluster_offset, int),
         rcvbuf=_ler(v, 'SD_RCVBUF', padrao.rcvbuf, int),
         ip_local=_ler(v, 'SD_IP_LOCAL', '', _ipv4_opcional),
         peers=_ler(v, 'SD_PEERS', '', _lista_ipv4),
-        log_ops_max=_ler(v, 'SD_LOG_OPS_MAX', padrao.log_ops_max, int),
         nack_espera_s=_ler(v, 'SD_NACK_ESPERA_S', padrao.nack_espera_s, _float),
         retransmissao_s=_ler(v, 'SD_RETRANSMISSAO_S', padrao.retransmissao_s, _float),
         fe_resposta_s=_ler(v, 'SD_FE_RESPOSTA_S', padrao.fe_resposta_s, _float),
