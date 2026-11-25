@@ -52,9 +52,7 @@ class NoCluster:
         self.id = ip_para_id(self.ip)
         self.estado = EstadoServidor()
         self.ui = interface_rm
-        self.fsm = FSMEleicao()
-        # Não há líder conhecido durante a descoberta inicial.
-        self.fsm.transicao(inicia_eleicao=True)
+        self.fsm = FSMEleicao()  # inicia como RM
         self.conhecidos = {self.id} | {ip_para_id(ip) for ip in cfg.peers}
         self.parar = threading.Event()
         self.erros = []
@@ -70,7 +68,6 @@ class NoCluster:
         self._topologia_recebida = None
         self._proxima_descoberta = 0
         self._consulta = self._prazo_sync = 0
-        self._bootstrap = time.monotonic() + cfg.bootstrap_s
         try:
             # Loopbacks distintos permitem vários nós na mesma máquina.
             ip_clientes = self.ip if ipaddress.IPv4Address(self.ip).is_loopback else ''
@@ -298,11 +295,10 @@ class NoCluster:
             else:
                 self._eleito(resultado)
         if self.fsm.estado == FSMEleicao.Estado.ELEICAO:
-            if agora >= self._bootstrap or self._resultado or self.anel.ativa:
-                self._suspender()
-                if not self._resultado and not self.anel.ativa and not self._iniciou:
-                    self._iniciou = True
-                    self._thread(lambda: self.anel.iniciar(entrar=False))
+            self._suspender()
+            if not self._resultado and not self.anel.ativa and not self._iniciou:
+                self._iniciou = True
+                self._thread(lambda: self.anel.iniciar(entrar=False))
             if self._resultado:
                 self._sincronizar(agora)
         aguardando_fe = self._resultado and self._resultado[1] != self.id

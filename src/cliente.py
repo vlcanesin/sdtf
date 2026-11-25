@@ -9,7 +9,7 @@ import sys
 import threading
 import uuid
 
-from src.utils import configurar_stderr, log
+from src.utils import configurar_stderr, log, criar_socket_udp
 from src.cmn.descoberta import descobrir_servidor
 from src.cmn.interface import InterfaceCliente
 from src.cmn.processamento import ProcessamentoCliente
@@ -34,12 +34,13 @@ def interpretar_argumentos():
         help='porta de comunicação'
     )
 
-    # Endereço de descoberta opcional (padrão: broadcast).
+    # Endereços de descoberta opcionais (padrão: broadcast).
     parser.add_argument(
         'destino',
         nargs='?',
-        default='255.255.255.255',
-        help='endereço de descoberta (padrão: 255.255.255.255)'
+        default=None,
+        help='endereço(s) de descoberta, separados por vírgula '
+             '(padrão: 255.255.255.255)'
     )
 
     # Não altera nada: o stderr permanece como está.
@@ -50,6 +51,21 @@ def interpretar_argumentos():
     )
 
     return parser.parse_args()
+
+
+def montar_argumentos_descoberta(destino):
+    """Devolve os kwargs de destino para descobrir_servidor.
+
+    Sem destino, não passa nada e vale o padrão da função (broadcast).
+    Com um IP, passa a string; com vários, passa a lista.
+    """
+
+    if not destino:
+        return {}
+    destinos = [d.strip() for d in destino.split(',') if d.strip()]
+    if not destinos:
+        return {}
+    return {'destino': destinos[0] if len(destinos) == 1 else destinos}
 
 
 def thread_leitura(fila, ui):
@@ -99,14 +115,7 @@ def main():
     args = interpretar_argumentos()
     configurar_stderr(args.show_logs)
 
-    # Cria um socket UDP para comunicação com o servidor.
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-
-    # Permite enviar mensagens de broadcast na rede.
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-
-    # Associa o socket a uma porta local escolhida automaticamente.
-    sock.bind(('', 0))
+    sock = criar_socket_udp(porta=0, broadcast=True)
 
     # Inicializa e exibe a interface do cliente.
     ui = InterfaceCliente()
@@ -117,10 +126,13 @@ def main():
         sessao = uuid.uuid4()
         log(f"Sessão do cliente: {sessao}")
 
+        # Sem destino: usa o padrão de descobrir_servidor (255.255.255.255).
+        destino_kw = montar_argumentos_descoberta(args.destino)
+
         # ---- Fase de descoberta ----
 
         # Localiza um servidor disponível na rede.
-        servidor = descobrir_servidor(sock, args.porta, sessao, args.destino)
+        servidor = descobrir_servidor(sock, args.porta, sessao, **destino_kw)
 
         # Informa na interface o endereço do servidor encontrado.
         ui.servidor_encontrado(servidor[0])
@@ -130,7 +142,8 @@ def main():
         # Inicializa o envio de números e o tratamento das respostas.
         proc = ProcessamentoCliente(
             sock, servidor, ui, sessao, TIMEOUT,
-            redescobrir=lambda: descobrir_servidor(sock, args.porta, sessao, args.destino),
+            redescobrir=lambda: descobrir_servidor(
+                sock, args.porta, sessao, **destino_kw),
             max_timeouts=MAX_TIMEOUTS,
         )
 
