@@ -19,7 +19,8 @@ def main():
     sys.path.insert(0, str(testes))
     nomes = ['test_frontend', 'test_frontend_membros', 'test_estado_servidores', 'test_config',
              'test_frontend_cluster', 'test_cliente_failover', 'test_sessoes',
-             'test_transporte_frontend', 'test_replica_manager', 'test_recuperacao_cluster']
+             'test_transporte_frontend', 'test_replica_manager', 'test_recuperacao_cluster',
+             'test_frontend_unico', 'test_estado_limites']
     if args.udp:
         nomes += ['test_frontend_udp', 'test_sessoes_udp', 'test_descoberta_cluster_udp',
                   'test_anel_udp', 'test_transporte_cluster_udp', 'test_no_cluster_udp']
