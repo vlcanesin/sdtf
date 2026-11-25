@@ -135,7 +135,9 @@ _TOPO_ENT = struct.Struct('!IB')
 
 # Quantos servidores cabem na mensagem de topologia.
 MAX_SERVIDORES_TOPOLOGIA = (MAX_DATAGRAMA_CLUSTER - _TOPO_CAB.size) // _TOPO_ENT.size
-MAX_CLIENTES_ESTADO = (MAX_DATAGRAMA_CLUSTER - _ESTADO_CAB.size) // _ESTADO_ENT.size
+# O snapshot pode exceder a MTU e depender de fragmentação IP. Não há
+# fragmentação na aplicação; o limite continua sendo um datagrama UDP/IPv4.
+MAX_CLIENTES_ESTADO = (MAX_DATAGRAMA - _ESTADO_CAB.size) // _ESTADO_ENT.size
 
 
 # ----------------------------------------------------------------------------
