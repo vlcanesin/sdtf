@@ -180,17 +180,3 @@ class TestNoClusterUDP(unittest.TestCase):
         self.esperar(lambda: 'sincronizado seq=2' in self.log(self.ips[-1]))
         self.assertEqual(self.somar(self.ips[0], [(sock, sessao, 2, 5)])[0], isolado)
         self.assertEqual(self.somar(self.ips[0], [(sock, sessao, 3, 8)])[0][3:], (3, 20))
-
-    def test_retorno_rm_recupera_26_sessoes_sem_duplicar(self):
-        pedidos = [(self.cliente(), uuid4(), 1, n) for n in range(1, 27)]
-        respostas = []
-        for pedido in pedidos:
-            respostas.extend(self.somar(self.ips[-1], [pedido]))
-        self.assertEqual(respostas[-1][3:], (26, 351))
-        self.derrubar(self.ips[0], abrupta=True)
-        sock, sessao, _, _ = pedidos[-1]
-        self.assertEqual(self.somar(self.ips[-1], [(sock, sessao, 2, 1)])[0][3:], (27, 352))
-        self.iniciar(self.ips[0])
-        self.esperar(lambda: 'sincronizado seq=27' in self.log(self.ips[0]))
-        self.assertEqual(self.somar(self.ips[-1], [pedidos[0]])[0], respostas[0])
-        self.assertEqual(self.somar(self.ips[-1], [(sock, sessao, 3, 1)])[0][3:], (28, 353))

@@ -979,13 +979,15 @@ serviço bloqueado. Essa é uma limitação deliberada do escopo acordado, e nã
 garantia de continuidade para qualquer instante de falha.
 
 O estado permanece em memória. A transferência usa um único datagrama UDP/IPv4
-de até 65.507 bytes, comportando 1.212 sessões (37 bytes de cabeçalho e 54 por
-entrada). A topologia mantém o limite de 1.400 bytes. Snapshots maiores que a MTU
-dependem da fragmentação IP da rede; não há fragmentação na aplicação. O envio
-rejeita explicitamente tabelas acima do limite, sem truncar a deduplicação.
-O processamento normal não mantém um log por operação, mas novas execuções de
-clientes acumulam sessões. UDP local não valida a entrega de datagramas grandes
-na rede do laboratório.
+de até 1.400 bytes (`MAX_DATAGRAMA_CLUSTER`), comportando 25 sessões acumuladas:
+37 bytes de cabeçalho e 54 por entrada. Com 25 sessões, são 1.387 bytes; com 26,
+seriam 1.441 e o envio é rejeitado, sem truncar a deduplicação. Não há fragmentação
+na aplicação. Esse limite foi mantido para simplificar a implementação da entrega.
+Ele restringe a transferência de estado no ingresso, na recuperação e após eleição,
+não a quantidade de pedidos por sessão. Novas execuções de clientes geram novas
+sessões, que permanecem na tabela mesmo após o cliente encerrar. Por isso, poucas
+máquinas também podem atingir o limite; a demonstração deve considerar as sessões
+acumuladas durante a execução do cluster.
 
 ### 7.4. Alterações fora do RM
 
@@ -1028,4 +1030,4 @@ do laboratório, nem demonstram recuperação de prefixos divergentes.
 Os testes de continuidade também cobrem o FE isolado, concorrência, ACK perdido,
 saída do último RM e retorno à replicação. Os testes de topologia verificam que
 versões antigas ou conflitantes não suspendem o RM. A transferência de estado
-é verificada com 25 e 26 sessões e nos limites de 1.212 e 1.213 entradas.
+é verificada com 25 sessões e rejeição de 26, sem perda de entradas da tabela.

@@ -16,11 +16,12 @@ class TestEstadoLimites(unittest.TestCase):
 
     def test_snapshot_preserva_tabela_nos_limites(self):
         visao = VisaoCluster(1, 1, 9, {1})
-        for n in (25, 26, P.MAX_CLIENTES_ESTADO):
+        self.assertEqual(P.MAX_CLIENTES_ESTADO, 25)
+        for n in (0, 1, P.MAX_CLIENTES_ESTADO):
             with self.subTest(sessoes=n):
                 estado = self.estado(n)
                 pacote = P.pack_estado(visao, estado)
-                self.assertLessEqual(len(pacote), P.MAX_DATAGRAMA)
+                self.assertLessEqual(len(pacote), P.MAX_DATAGRAMA_CLUSTER)
                 msg = P.unpack(pacote)
                 self.assertIsNotNone(msg)
                 self.assertEqual(msg[0], P.MSG_ESTADO)

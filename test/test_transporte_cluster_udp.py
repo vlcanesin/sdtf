@@ -114,10 +114,10 @@ class TestTransporteClusterUDP(unittest.TestCase):
         self.assertEqual(self.replica.prefixos, [(1, 10)])
         self.assertEqual(self.fe.estado().seq, 1)
 
-    def test_snapshot_grande_por_udp_preserva_todas_as_sessoes(self):
+    def test_snapshot_no_limite_por_udp_preserva_todas_as_sessoes(self):
         from src.cluster.estado import ResultadoCliente
         # Exercita o transporte real inclusive no maior snapshot que cabe.
-        for n in (26, P.MAX_CLIENTES_ESTADO):
+        for n in (1, P.MAX_CLIENTES_ESTADO):
             with self.subTest(sessoes=n):
                 estado = EstadoServidor()
                 for i in range(1, n + 1):
