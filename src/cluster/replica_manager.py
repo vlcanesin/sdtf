@@ -193,6 +193,10 @@ class ReplicaManager:
             return False
         with self._cond:
             anterior = self.estado.visao
+            # Rejeitar uma visão antiga ou conflitante não pode parar o serviço.
+            if (anterior is not None and
+                    (visao.epoca, visao.visao) <= (anterior.epoca, anterior.visao)):
+                return self.estado.instalar_visao(visao, origem)
         if (anterior is None or visao.epoca > anterior.epoca
                 or self.id not in visao.replicas):
             self.suspender()
