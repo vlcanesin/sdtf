@@ -1,9 +1,6 @@
 import os
 import socket
-import select
-import threading
 import time
-from enum import IntEnum
 
 import src.cmn.protocolo as P
 from src.cluster.eleicao.fsm import FSMEleicao
@@ -22,8 +19,11 @@ class Heartbeat:
     TAM_RECV = 2048
     TAM_TOKEN = 4
 
-    def __init__(self, fsm, sock, grupo, intervalo=0.5, tentativas=3):
+    def __init__(self, fsm, sock, grupo, intervalo=0.5, tentativas=3,
+                 frontend=None, evento=None):
         self.fsm = fsm
+        self.frontend = frontend
+        self.evento = evento or (lambda *args, **kwargs: None)
         self.sock = sock                    # ligado ao grupo, com IP_ADD_MEMBERSHIP
         self.grupo = grupo                  # (ip_multicast, porta)
         self.intervalo = intervalo
@@ -54,65 +54,48 @@ class Heartbeat:
 
     # ------------------------------------------------------------------
     def _trata(self, estado, data, addr, agora):
-        if not data:
+        msg = P.unpack(data)
+        if msg is None or msg[0] != P.MSG_HB_FE or msg[1] == self.token:
             return
+        if estado == FSMEleicao.Estado.RM:
+            fe = self.frontend() if self.frontend else addr[0]
+            if addr[0] == fe:
+                self.ultimo_vivo = agora
+        elif estado == FSMEleicao.Estado.FE:
+            self.evento('outro_frontend', origem=addr[0])
+            self.fsm.transicao(inicia_eleicao=True)
 
-        if data[0] == P.MSG_HB_FE:
-            if data.endswith(self.token):
-                return                              # meu próprio multicast
-
-            if estado == FSMEleicao.Estado.RM:
-                self.ultimo_vivo = agora            # FE vivo
-                log(f"Heartbeat recebido de {addr}")
-
-    # ------------------------------------------------------------------
     def run(self):
-        log("Começando thread heartbeat")
         self.rodando = True
-        agora = time.monotonic()
         estado_ant = None
-        prox_envio = agora
-        self.ultimo_vivo = agora
-
+        prox_envio = time.monotonic()
         while self.rodando:
             agora = time.monotonic()
             estado = self.fsm.estado
-
-            # Mudou de estado: recomeça os prazos e descarta o que estava na fila
             if estado != estado_ant:
-                log(f"Atualização de estado: {estado!r}")
                 estado_ant = estado
-                prox_envio = agora
-                self.ultimo_vivo = agora
-
-            if estado not in (FSMEleicao.Estado.RM, FSMEleicao.Estado.FE):
-                log(f"Em eleicao, continue")
-                time.sleep(self.intervalo / 5)
+                self.ultimo_vivo = prox_envio = agora
+            try:
+                if estado == FSMEleicao.Estado.FE and agora >= prox_envio:
+                    self._envia_hb()
+                    prox_envio = agora + self.intervalo
+                if (estado == FSMEleicao.Estado.RM
+                        and agora - self.ultimo_vivo >= self.limite):
+                    self.evento('falha_frontend')
+                    self.fsm.transicao(hb_sem_resposta=True)
+                    continue
+                # O mesmo receptor atende FE, RM e eleição, sem espera ocupada.
+                prazo = (prox_envio if estado == FSMEleicao.Estado.FE else
+                         self.ultimo_vivo + self.limite)
+                espera = min(0.1, max(0.001, prazo - agora))
+                if estado == FSMEleicao.Estado.ELEICAO:
+                    espera = 0.1
+                self.sock.settimeout(espera)
+                data, addr = self.sock.recvfrom(self.TAM_RECV)
+                self._trata(self.fsm.estado, data, addr, time.monotonic())
+            except (socket.timeout, ConnectionResetError, ConnectionRefusedError):
                 continue
-
-            # --- envio periódico (só o FE envia) ---
-            if estado == FSMEleicao.Estado.FE and agora >= prox_envio:
-                self._envia_hb()
-                prox_envio = agora + self.intervalo
-
-            # --- prazo (só o RM) ---
-            if estado == FSMEleicao.Estado.RM and agora - self.ultimo_vivo > self.limite:
-                log("RM sem hb_fe: iniciando eleição")
-                self.fsm.transicao(hb_sem_resposta=True)
-                continue
-
-            # --- espera até o próximo evento (incluindo a leitura da mensagem) ---
-            if estado == FSMEleicao.Estado.FE:
-                proximo = prox_envio
-
-            elif estado == FSMEleicao.Estado.RM:
-                while True:
-                    restante = self.ultimo_vivo + self.limite - time.monotonic()
-                    if restante <= 0:
-                        break
-                    self.sock.settimeout(restante)
-                    try:
-                        data, addr = self.sock.recvfrom(self.TAM_RECV)
-                    except socket.timeout:
-                        break
-                    self._trata(self.fsm.estado, data, addr, time.monotonic())
+            except OSError as exc:
+                if self.rodando:
+                    self.evento('erro_heartbeat', erro=str(exc))
+                time.sleep(0.01)

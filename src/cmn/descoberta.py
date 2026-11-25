@@ -49,6 +49,7 @@ def descobrir_servidor(sock, porta, sessao, destino='255.255.255.255', intervalo
 
     send = P.make_sender(sock)
     pkt = P.pack_descoberta(sessao)
+    destinos = list(destino) if isinstance(destino, (list, tuple)) else [destino]
     sock.settimeout(intervalo)
 
     tentativa = 0
@@ -56,11 +57,12 @@ def descobrir_servidor(sock, porta, sessao, destino='255.255.255.255', intervalo
 
     while True:
         tentativa += 1
-        try:
-            log(f"Tentativa {tentativa}: enviando DESCOBERTA para {destino}:{porta}")
-            send(pkt, (destino, porta))
-        except OSError as exc:
-            log(f"Erro ao enviar DESCOBERTA para {destino}:{porta}: {exc}", prefix="WARNG")
+        for d in destinos:
+            try:
+                log(f"Tentativa {tentativa}: enviando DESCOBERTA para {d}:{porta}")
+                send(pkt, (d, porta))
+            except OSError as exc:
+                log(f"Erro ao enviar DESCOBERTA para {d}:{porta}: {exc}", prefix="WARNG")
 
         try:
             data, addr = sock.recvfrom(64)

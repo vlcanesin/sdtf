@@ -28,7 +28,7 @@ class TestSessoesUDP(unittest.TestCase):
             reserva.bind(('127.0.0.1', 0))
             self.servidor = reserva.getsockname()
         self.proc = subprocess.Popen(
-            [sys.executable, '-B', '-m', 'src.servidor', str(self.servidor[1])],
+            [sys.executable, '-B', '-m', 'src.servidor', str(self.servidor[1]), '--parte1'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cwd=SRC.parent, env=dict(os.environ, SD_LOSS='0'),
         )

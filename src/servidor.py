@@ -33,15 +33,38 @@ def interpretar_argumentos():
         action='store_true',
         help='mantém o stderr visível na tela (sem redirecionamento)'
     )
+    parser.add_argument('--parte1', action='store_true',
+                        help='executa o servidor original, sem cluster')
 
     return parser.parse_args()
 
 
 def main():
-    """Inicializa o servidor e gerencia o recebimento das mensagens."""
-
+    """Executa o cluster; --parte1 preserva a execução e os testes originais."""
     args = interpretar_argumentos()
     configurar_stderr(args.show_logs)
+    if args.parte1:
+        return executar_parte1(args)
+
+    from src.cluster.no import NoCluster
+    from src.cmn.interface import InterfaceFE, InterfaceRM
+
+    ui_fe, ui_rm = InterfaceFE(), InterfaceRM()
+    no = NoCluster(args.porta, ui_fe, ui_rm)
+    signal.signal(signal.SIGTERM, lambda *_: no.parar.set())
+    ui_fe.start()
+    ui_rm.start()
+    try:
+        no.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        ui_fe.stop()
+        ui_rm.stop()
+
+
+def executar_parte1(args):
+    """Inicializa o servidor da Parte 1 e recebe mensagens de clientes."""
     log(f"Iniciando servidor UDP na porta {args.porta}")
 
     # Cria um socket UDP para comunicação com os clientes.

@@ -26,6 +26,8 @@ Mensagens (binárias, big-endian):
                       m * [ip:4s][porta:u16][sessao:16s][id_req:u64][valor:u64]
                           [num_reqs:u64][total_sum:u64]                (unicast, FE -> RM)
   ANEL / ANEL_ACK / OPERACAO / RESPOSTA / NACK / TOPOLOGIA: ver ``unpack``.
+  CONSULTA_ESTADO   : [tipo=16][epoca:u64][lider:u32] (recuperação após eleição)
+                      A resposta ESTADO usa a época consultada e revisão zero.
 
 A sessão é um objeto UUID no código e ocupa 16 bytes no pacote (UUID.bytes).
 
@@ -69,6 +71,7 @@ Mensagem = global_enum(
         "MSG_RESPOSTA",
         "MSG_NACK",
         "MSG_TOPOLOGIA",
+        "MSG_CONSULTA_ESTADO",
     ], start=1)
 )
 
@@ -93,6 +96,7 @@ Mensagem = global_enum(
     MSG_RESPOSTA,
     MSG_NACK,
     MSG_TOPOLOGIA,
+    MSG_CONSULTA_ESTADO,
 ) = Mensagem
 
 # Limita valores ao intervalo de um inteiro sem sinal de 64 bits.
@@ -123,6 +127,7 @@ _ANEL_ACK = struct.Struct('!BBQII')
 _OPERACAO = struct.Struct('!BQQQ4sH16sQQ')
 _RESPOSTA = struct.Struct('!BQQQIQQ')
 _NACK = struct.Struct('!BIQQQ')
+_CONSULTA_ESTADO = struct.Struct('!BQI')  # época da eleição, líder eleito
 _ESTADO_CAB = struct.Struct('!BQQQQI')   # tipo, epoca, visao, seq, soma, m
 _ESTADO_ENT = struct.Struct('!4sH16sQQQQ')
 _TOPO_CAB = struct.Struct('!BQQIH')
@@ -269,6 +274,11 @@ def pack_nack(replica, seq, epoca, visao):
     return _NACK.pack(MSG_NACK, replica, seq, epoca, visao)
 
 
+def pack_consulta_estado(epoca, lider):
+    """Eleito solicita o estado congelado dos participantes da eleição."""
+    return _CONSULTA_ESTADO.pack(MSG_CONSULTA_ESTADO, epoca, lider)
+
+
 def pack_topologia(epoca, visao, frontend, servidores):
     """Tabela de servidores propagada pelo FE. ``servidores``: mapeamento (ou
     iterável de pares) ``id -> ativo``, incluindo os inativos.
@@ -310,6 +320,11 @@ def _un_ack(data):
 
 def _un_novo_fe(data):
     return _NOVO_FE.unpack(data) if len(data) == _NOVO_FE.size else None
+
+
+def _un_consulta_estado(data):
+    return (_CONSULTA_ESTADO.unpack(data)
+            if len(data) == _CONSULTA_ESTADO.size else None)
 
 
 def _un_hb(data):
@@ -412,6 +427,7 @@ _DECODIFICADORES = {
     MSG_RESPOSTA: _un_resposta,
     MSG_NACK: _un_nack,
     MSG_TOPOLOGIA: _un_topologia,
+    MSG_CONSULTA_ESTADO: _un_consulta_estado,
 }
 
 
@@ -436,6 +452,7 @@ def unpack(data):
       RESPOSTA            (tipo, epoca, visao, seq, replica, num_reqs, total_sum)
       NACK                (tipo, replica, seq, epoca, visao)
       TOPOLOGIA           (tipo, epoca, visao, frontend, ((id, ativo), ...))
+      CONSULTA_ESTADO     (tipo, epoca, lider)
     """
 
     # Ignora datagramas vazios.

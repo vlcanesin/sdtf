@@ -1,8 +1,20 @@
 # Comunicação Confiável Inter-processos
 
-O frontend da Parte 2 está em desenvolvimento como componente separado.
-O comando de servidor descrito abaixo ainda executa a Parte 1; multicast,
-replicação e eleição reais ainda precisam ser integrados ao frontend.
+O servidor agora inicia o cluster da Parte 2, com frontend eleito, réplicas de
+soma concorrentes, multicast e heartbeat. Consulte [execução, parâmetros e
+limitações da recuperação](src/README.md#7-cluster-da-parte-2-frontend-réplicas-e-eleição).
+
+```bash
+SD_IP_LOCAL=127.0.0.2 SD_PEERS=127.0.0.3 python3 -m src.servidor 4000
+SD_IP_LOCAL=127.0.0.3 SD_PEERS=127.0.0.2 python3 -m src.servidor 4000
+python3 -m src.cliente 4000 127.0.0.3
+python3 -m src.testes.teste_cluster --udp
+```
+
+Execute cada servidor em um terminal. Após eleição, a retomada exige estados
+iguais entre os sobreviventes; prefixos divergentes bloqueiam novas somas.
+
+As informações abaixo descrevem a Parte 1, disponível com `--parte1`.
 
 Trabalho prático (Parte 1) da disciplina INF01085 – Sistemas Distribuídos e Tolerantes a Falhas (UFRGS, 2026/2). O projeto implementa, em Python 3 e usando exclusivamente sockets UDP, um serviço distribuído de soma de números inteiros: vários clientes enviam números ao servidor, que os soma a uma variável acumuladora e responde a cada requisição com o resultado parcial.
 
@@ -53,7 +65,7 @@ recebendo a porta UDP como parâmetro.
 ### Servidor
 
 ```
-$ python3 -m src.servidor <porta>
+$ python3 -m src.servidor <porta> --parte1
 ```
 
 Ao iniciar, exibe data/hora, número de requisições e soma agregada (zerados):

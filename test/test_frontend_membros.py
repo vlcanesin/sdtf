@@ -18,7 +18,8 @@ class TestMembros(unittest.TestCase):
         self.t = Transporte()
         self.dados = EstadoServidor()
         self.agora = [0.0]
-        self.fe = Frontend(self.t, Mock(), ConfigFrontend(retransmissao=0.01),
+        self.fe = Frontend(self.t, Mock(), ConfigFrontend(retransmissao=0.01,
+                                                        timeout_resposta=0.05),
                            lambda: self.agora[0], estado=self.dados)
         self.addCleanup(self.fe.suspender)
         self.v = VisaoCluster(1, 1, 9, {1, 2, 3})

@@ -108,14 +108,14 @@ class ConfigFrontend:
     max_pendentes: int = 64
     retransmissao: float = 0.050
     quorum: Callable[[int], int] = maioria
-    timeout_resposta: float = 0.050
+    timeout_resposta: float = 0.100
 
     @classmethod
     def do_ambiente(cls):
         valores = ler_configuracao()
         return cls(max_pendentes=int(valores.get('SD_FE_MAX_PENDENTES', '64')),
                    retransmissao=float(valores.get('SD_RETRANSMISSAO_S', '0.05')),
-                   timeout_resposta=float(valores.get('SD_FE_RESPOSTA_S', '0.05')))
+                   timeout_resposta=float(valores.get('SD_FE_RESPOSTA_S', '0.1')))
 
     def __post_init__(self):
         if (type(self.max_pendentes) is not int or self.max_pendentes < 1
@@ -335,7 +335,7 @@ class Frontend:
             with self._cond:
                 if (not self._ativo or replica not in self._visao.replicas
                         or (epoca, visao) != (self._visao.epoca, self._visao.visao)
-                        or not _inteiro(seq) or seq > self.dados.num_reqs):
+                        or not _inteiro(seq)):
                     return False
                 atual, estado = self._visao, self.dados.snapshot()
             try:

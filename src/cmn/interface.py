@@ -207,3 +207,9 @@ class InterfaceFE(InterfaceServidor):
     def evento(self, nome, **dados):
         campos = ' '.join(f'{chave}={valor}' for chave, valor in dados.items())
         self.emit(time.time(), f'FE {nome} {campos}'.rstrip())
+
+
+class InterfaceRM(InterfaceServidor):
+    def evento(self, nome, **dados):
+        campos = ' '.join(f'{chave}={valor}' for chave, valor in dados.items())
+        self.emit(time.time(), f'RM {nome} {campos}'.rstrip())

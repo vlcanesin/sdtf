@@ -1,7 +1,7 @@
 # Serviço Distribuído de Soma sobre UDP
 
-O servidor executável descrito neste documento continua sendo o da Parte 1
-até a integração do cluster da Parte 2.
+O executável inicia o cluster da Parte 2. As seções 1 a 6 descrevem a Parte 1,
+disponível com `--parte1`; a seção 7 descreve a execução e integração do cluster.
 
 **INF01085 -- Trabalho Prático, Parte 1**
 
@@ -35,13 +35,13 @@ instalação disponível.
 Em uma máquina que atuará como servidora, execute:
 
 ``` bash
-python -m src.servidor 4000
+python -m src.servidor 4000 --parte1
 ```
 
 Em macOS/Linux, também é possível usar:
 
 ``` bash
-python3 -m src.servidor 4000
+python3 -m src.servidor 4000 --parte1
 ```
 
 O argumento `4000` representa a porta UDP utilizada pelo serviço. É
@@ -89,7 +89,7 @@ Abra dois terminais e ative o ambiente virtual em ambos.
 No primeiro terminal, inicie o servidor:
 
 ``` bash
-python -m src.servidor 4000
+python -m src.servidor 4000 --parte1
 ```
 
 No segundo terminal, inicie o cliente informando o endereço de loopback:
@@ -183,10 +183,10 @@ servidores que iniciam.
 
 ## 4. Variáveis de ambiente
 
-O cliente e o frontend leem `src/.env` por meio de `config.py`, sem dependências
+O cliente e o cluster leem `src/.env` por meio de `config.py`, sem dependências
 externas. Valores exportados no ambiente têm precedência. Os comentários do
-arquivo explicam a finalidade de cada parâmetro; as demais partes do cluster
-ainda precisam conectar sua configuração a essa leitura.
+arquivo explicam a finalidade de cada parâmetro. Os parâmetros do RM e da
+coordenação estão detalhados na seção 7.
 
 | Variável | Função | Padrão |
 |---|---|---|
@@ -194,7 +194,7 @@ ainda precisam conectar sua configuração a essa leitura.
 | `SD_K_REDISCOVERY` | Define quantos timeouts consecutivos provocam nova descoberta, preservando sessão e pedido pendente. | `3` |
 | `SD_FE_MAX_PENDENTES` | Limita os pedidos simultâneos admitidos pelo frontend. | `64` |
 | `SD_RETRANSMISSAO_S` | Intervalo de reenvio da mesma operação, em segundos. | `0.05` |
-| `SD_FE_RESPOSTA_S` | Prazo por operação para todos os RMs responderem; marca os ausentes como inativos. | `0.05` |
+| `SD_FE_RESPOSTA_S` | Prazo por operação para todos os RMs responderem; marca os ausentes como inativos. | `0.1` |
 | `SD_LOSS` | Define a fração de pacotes descartados artificialmente durante o envio, para testar a tolerância a perdas. | `0` |
 
 **Configurar um timeout de 50 milissegundos** (exemplo para
@@ -838,177 +838,176 @@ acompanhada do endereço do servidor, do ID da requisição e do valor
 reenviado. Esse formato pode ser ajustado em `interface.py`, caso seja
 necessário seguir um padrão específico exigido pelo trabalho.
 
-## 7. Frontend da Parte 2
+## 7. Cluster da Parte 2: frontend, réplicas e eleição
 
-O frontend recebe pedidos, atribui uma sequência global e espera todos os RMs
-ativos responderem ou o prazo da operação terminar. Depois exige maioria de
-respostas concordantes em contagem e soma. Uma thread trata cada pedido novo;
-duplicatas usam a mesma operação, sem criar outra thread ou sequência.
+O comando `python3 -m src.servidor 4000` inicia um nó com descoberta, eleição
+em anel, heartbeat e replicação ativa. O FE sequencia até 64 operações de
+clientes diferentes; cada cliente continua com uma requisição pendente por sessão.
+O FE não calcula como réplica: atualiza seu estado quando confirma os votos.
 
-### 7.1. Estado compartilhado e tabela de servidores
+### 7.1. Executar em Linux
 
-`src.cluster.estado.EstadoServidor` é compartilhado pelos serviços FE e RM. O loop do
-servidor fornece a mesma instância ao trocar de papel, após suspender o serviço
-anterior. Seu lock reentrante protege clientes, acumuladores e membros.
-
-`VisaoCluster.servidores` é a única tabela de `ID -> ativo`, incluindo os IDs
-inativos. A visão também identifica época, revisão e FE. O ID é o inteiro
-correspondente ao IPv4, por exemplo `int(ipaddress.IPv4Address(ip))`.
-`visao.replicas` calcula os RMs ativos a partir dessa tabela, excluindo o FE.
-`estado.servidores` é apenas um acesso à mesma tabela imutável, sem cópia armazenada;
-`estado.servidores_ativos` inclui o FE entre os ativos.
-
-`estado.instalar_visao(visao, origem=None)` instala a tabela e sua versão juntas.
-Ignora versões antigas, aceita repetições idênticas e rejeita conflitos na mesma
-versão. IDs conhecidos omitidos pela nova visão são preservados como inativos.
-O receptor valida o IP de origem contra o ID do FE anunciado. O anel consulta
-todos os IDs conhecidos, inclusive inativos, para procurar os nós que respondem.
-
-Novos IDs vêm da descoberta, da tabela propagada ou da visão inicial fornecida
-pelo coordenador após descoberta/recuperação. Respostas de operação e NACKs de
-servidores desconhecidos não criam entradas. Um servidor inativo só volta a votar
-após uma nova descoberta; uma resposta atrasada não o reativa.
-
-`snapshot()` copia sequência, soma global e último resultado por `(IP, porta, UUID)`.
-Não guarda histórico. `instalar(snapshot)` valida o prefixo e impede perder
-resultados confirmados. A tabela de servidores é transferida separadamente com
-sua visão; a soma sozinha não recupera a deduplicação dos pedidos.
-
-### 7.2. Respostas, timeout e recuperação
-
-Cada operação tem um prazo absoluto, iniciado no primeiro envio e definido por
-`SD_FE_RESPOSTA_S` (50 ms). Retransmissões e votos repetidos não renovam esse prazo.
-Uma falha local de envio não inicia a contagem de ausência dos RMs. O intervalo
-de reenvio é definido separadamente por `SD_RETRANSMISSAO_S`.
-
-Antes do prazo, o FE espera todos os participantes, mesmo que já tenha maioria.
-No timeout, marca como inativos os RMs sem resposta, recalcula a maioria entre os
-remanescentes e propaga a tabela completa com nova revisão. Não inicia eleição.
-Conserva os votos já recebidos dos sobreviventes para a mesma operação e só
-confirma após a publicação da topologia. Respostas de revisões antigas são
-ignoradas; sequências, sessões, IDs e valores dos pedidos permanecem iguais.
-
-O número de respostas recebidas não é o número mínimo de votos concordantes.
-A maioria continua sendo `quantidade_de_RMs_ativos // 2 + 1`, recalculada após
-a remoção dos ausentes. O FE não participa como réplica.
-
-Respostas divergentes não são ausência. O FE só confirma se houver maioria
-concordante; sem concordância, mantém a operação pendente. Um NACK solicita o
-prefixo confirmado completo, não vale como voto nem renova o prazo de resposta.
-Após mudança de visão, pedidos ainda incompletos são retransmitidos e recebem
-novo prazo no primeiro envio dessa revisão. O RM deve repetir o resultado
-da sequência já aplicada sem somar novamente.
-
-Essa política segue o esclarecimento repassado ao grupo em 19/11: a contagem de
-falhas consecutivas se aplica ao heartbeat e à redescoberta do cliente. Para
-respostas às operações, o FE atualiza os ativos ao vencer o prazo individual.
-Os prazos do FE são fixos e configuráveis; estimativa de RTT e calibração na rede
-do laboratório ainda não foram implementadas nesta parte. O heartbeat pertence
-ao serviço de eleição e seus parâmetros precisam ser validados com o Víctor.
-`ConfigFrontend` usa `timeout_resposta`/`SD_FE_RESPOSTA_S`; o antigo `timeout_rm`
-foi removido, e `SD_TIMEOUT_RM_S` não controla mais as operações do FE.
-
-Para ingresso/retorno, a descoberta chama `fe.preparar_replica(id)`. O FE envia
-o estado confirmado ao RM por unicast e publica a nova visão com esse RM ativo.
-Não espera uma confirmação adicional de sincronização. Uma descoberta repetida
-reenvia estado e visão, sem criar outro registro nem avançar a revisão se o RM
-já estiver ativo. Falha local ao enviar o estado não admite o novo membro.
-
-O RM só conclui a descoberta quando recebeu estado e visão da mesma versão e
-origem, em qualquer ordem. Se faltar um deles, repete a descoberta. Essa política
-segue a simplificação combinada pelo grupo; o envio local bem-sucedido não prova
-a instalação remota. O processamento do RM deve aguardar o término da descoberta.
-
-Sem RMs, o FE permanece ativo, responde à descoberta de clientes e repete ACKs
-já confirmados. Não admite novas somas nem confirma pedidos pendentes sem votos;
-essas operações aguardam uma réplica sincronizada.
-
-### 7.3. Ligação à descoberta, FSM e transporte
-
-A integração com o loop de `servidor.py` ainda precisa ser conectada. O loop
-encaminhará as mensagens ao serviço escolhido pela FSM. Deve haver um único
-receptor por socket; FE e heartbeat não devem disputar o recebimento do mesmo canal.
-
-| Chamada | Uso pelo coordenador/receptor |
-|---|---|
-| `ativar(visao, estado_recuperado=None)` | Ativa após descoberta/eleição e recuperação; sem snapshot explícito, usa o estado compartilhado. |
-| `suspender()` | Interrompe o serviço anterior e aguarda as threads antes de trocar o papel. |
-| `receber_requisicao(cliente, sessao, id_req, valor)` | Admite pedido decodificado, sem esperar respostas na thread de recepção. |
-| `receber_resposta(resposta)` | Recebe voto de RM com origem validada. |
-| `verificar_timeouts()` | Atualiza ausentes e repete publicação pendente; também é chamado pelos trabalhadores. |
-| `preparar_replica(id)` | Envia estado ao RM e publica a visão com ele ativo, sem confirmação extra. |
-| `informar_membro('falha', id)` | Permite ao nó notificar remoção explicitamente. |
-| `receber_nack(id, seq, epoca, visao)` | Envia prefixo confirmado completo, incluindo deduplicação. |
-| `estado.instalar_visao(visao, origem=None)` | Instala a visão completa recebida de um FE cuja origem foi validada. |
-
-`TransporteFrontendUDP(socket_clientes, enviar_operacao, enviar_estado,
-propagar_topologia)` mantém o formato dos pacotes de clientes. Os callbacks do
-cluster recebem `operacao`, `(id, visao, snapshot)` e `visao`, respectivamente.
-A tabela com todos os IDs e flags já pertence à visão.
-
-`enviar_estado_unicast(socket, endereco_de)` monta o callback de transferência de
-estado; `propagar_por_multicast(socket, destino)` monta o de topologia.
-`enviar_operacao_multicast(socket, destino)` monta o envio de operações, usando
-`pack_operacao` e a simulação de perda de `make_sender`. O nó configura o socket
-e a interface multicast; o FE controla os reenvios, mantendo a mesma operação.
-Estado e topologia continuam sendo mensagens separadas. `DESCOBERTA_FE_ACK`
-passa a transportar IDs e flags, no mesmo formato de tabela de `TOPOLOGIA`.
-Todos os processos do cluster precisam usar essa versão do protocolo juntos.
-
-Os callbacks devem retornar rapidamente e não chamar mudanças de papel ou membros
-de forma reentrante. Rede, escrita e espera não mantêm o lock do estado. Falha local
-ao publicar a tabela bloqueia admissões e confirmações até o reenvio. A entrega
-multicast da topologia não exige ACK dos RMs; concluir um callback não prova
-que os demais nós receberam o pacote.
-
-O receptor chama `encaminhar_cluster(descoberta_fe, dados, origem)` para cada
-datagrama do canal do FE. A função encaminha descoberta, `RESPOSTA` e `NACK`.
-Votos e NACKs precisam declarar o ID correspondente ao IPv4 de origem; membro,
-época, visão e sequência são verificados pelos métodos do FE. Essa conferência
-não é autenticação criptográfica. Heartbeats e mensagens do anel continuam com
-seus serviços próprios.
-
-Para conectar a replicação, o RM usa os formatos que já existem no protocolo:
-
-| Mensagem | Campos após o tipo | Responsabilidade do RM |
-|---|---|---|
-| `OPERACAO` | época, visão, sequência, endereço do cliente, sessão, ID do pedido, valor | Aplicar na ordem global, preservando a deduplicação. |
-| `RESPOSTA` | época, visão, sequência, ID da réplica, contagem, soma | Responder ao endereço de origem da operação com o resultado daquela sequência, inclusive nos reenvios. |
-| `NACK` | ID da réplica, última sequência aplicada, época, visão | Solicitar ao FE o prefixo confirmado quando precisar recuperar o estado. |
-
-O FE responde ao NACK com `ESTADO`, contendo soma, sequência e último resultado
-por sessão. O RM instala esse estado e continua a partir dele; o NACK não conta
-como voto. Os codecs de operação, resposta e NACK não mudaram nesta integração.
-O adaptador está pronto para o receptor do nó; os scripts finais ainda precisam
-instanciar esses callbacks e encaminhar os datagramas.
-
-### 7.4. Execução, validação e pendências
-
-Seguindo a organização em módulos, execute na raiz do repositório:
+Na raiz do repositório, em três terminais da mesma máquina:
 
 ```bash
-python3 -m src.servidor 4000
-python3 -m src.cliente 4000 127.0.0.1
+SD_IP_LOCAL=127.0.0.2 SD_PEERS=127.0.0.3,127.0.0.4 python3 -m src.servidor 4000
+SD_IP_LOCAL=127.0.0.3 SD_PEERS=127.0.0.2,127.0.0.4 python3 -m src.servidor 4000
+SD_IP_LOCAL=127.0.0.4 SD_PEERS=127.0.0.2,127.0.0.3 python3 -m src.servidor 4000
+```
+
+Inicie os nós juntos, antes de enviar pedidos. O anel elege o maior IPv4
+participante; no exemplo, 127.0.0.4. Para uma execução manual local:
+
+```bash
+python3 -m src.cliente 4000 127.0.0.4
+```
+
+O destino informado ao cliente é usado na descoberta. Esse exemplo direcionado
+não descobre outro IP quando o FE cai; para demonstrar redescoberta automática
+entre máquinas, use o broadcast padrão (`python3 -m src.cliente 4000`) na mesma
+rede. Os testes automatizados locais procuram o novo FE explicitamente e
+retransmitem a mesma sessão e pedido. O cliente existente já preserva ambos
+na redescoberta por timeout.
+
+Em máquinas diferentes, use o IPv4 de cada interface em `SD_IP_LOCAL`.
+`SD_PEERS` pode ficar vazio: os nós aprendem participantes pelas mensagens de
+descoberta multicast durante o bootstrap. Uma lista explícita também permite
+consultar peers que ainda não anunciaram sua presença. Adicionar peers não
+significa admiti-los para votar: a descoberta com estado e visão é necessária.
+
+`SD_MULTICAST=1` é obrigatório no executável da Parte 2 e está habilitado no
+`.env`. Todos os nós usam o mesmo grupo, porta base e versão do protocolo.
+Com a configuração padrão:
+
+| Canal | Porta | Receptor |
+|---|---|---|
+| Clientes | 4000 | Coordenador do nó; só o FE responde |
+| Replicação e descoberta do FE | 4001 | Coordenador: unicast e socket multicast distintos |
+| Heartbeat multicast | 4002 | Serviço Heartbeat |
+| Anel unicast | 4003 | Serviço EleicaoAnel |
+
+As três últimas portas partem de `porta_clientes + SD_PORTA_CLUSTER_OFFSET`.
+Cada socket possui somente um receptor. Operações e topologia são enviadas por
+multicast; respostas, NACKs e snapshots usam unicast. Para debug, acrescente
+`--show_logs`. Os eventos obrigatórios de FE e RM aparecem mesmo sem essa opção.
+
+O servidor anterior permanece disponível:
+
+```bash
+python3 -m src.servidor 4000 --parte1
+python3 -m src.testes.teste_local 4 500
+```
+
+### 7.2. RM concorrente e recuperação de lacunas
+
+`cluster/replica_manager.py` implementa o serviço real. Cada operação nova
+admitida possui uma thread. Um dicionário por sequência guarda operações
+adiantadas; uma Condition sobre o lock do estado permite aguardar a próxima
+sequência sem espera ocupada. Somente a atualização do estado é serializada.
+Rede e saída em tela ocorrem fora do lock do estado.
+
+O RM valida endereço do FE, época, revisão e participação na visão. Aplica
+somente a próxima sequência e o próximo ID da sessão, preservando soma em 64 bits.
+Duplicatas pendentes não criam threads; duplicatas aplicadas repetem o resultado
+original da sessão. Pedidos antigos já substituídos pelo próximo resultado da
+mesma sessão são ignorados. Isso depende do contrato atual: o FE só admite o
+próximo pedido da sessão após confirmar o anterior.
+
+Ao faltar uma sequência, aguarda 20 ms antes de enviar NACK, repetindo no máximo
+nesse intervalo enquanto a lacuna persistir. O FE responde com o prefixo confirmado
+completo, incluindo a deduplicação; não envia um log de operações. O RM instala
+esse estado sem regredir um prefixo local mais adiantado e continua aguardando os
+reenvios das operações. A instalação desperta os trabalhadores cobertos pelo
+snapshot, sem reaplicar suas somas.
+
+O buffer comporta 256 operações adiantadas. Ao atingir o limite, descarta novas
+operações adiantadas e solicita recuperação; a próxima sequência esperada ainda
+pode entrar para liberar as demais. Não existe histórico geral de operações no
+RM; `SD_LOG_OPS_MAX` não controla esse buffer.
+
+| Parâmetro | Padrão | Uso |
+|---|---|---|
+| `SD_FE_MAX_PENDENTES` | 64 | Operações simultâneas no FE |
+| `SD_RM_MAX_PENDENTES` | 256 | Operações adiantadas em cada RM |
+| `SD_FE_RESPOSTA_S` | 0.1 | Prazo absoluto de resposta por operação |
+| `SD_RETRANSMISSAO_S` | 0.05 | Reenvio de operações e consultas |
+| `SD_NACK_ESPERA_S` | 0.02 | Espera e intervalo mínimo entre NACKs |
+| `SD_SYNC_TIMEOUT_S` | 1.0 | Janela de comparação dos snapshots após eleição |
+
+O FE espera todos os RMs até o prazo; então remove ausentes, publica a nova
+visão e exige maioria concordante dos remanescentes. Votos divergentes não são
+ausência. Sem réplicas, continua respondendo à descoberta e repetindo ACKs já
+confirmados, mas não admite novas somas. Os parâmetros de heartbeat permanecem
+separados do prazo de respostas às operações.
+
+Para ingresso e retorno, o RM só ativa após receber snapshot e topologia da mesma
+versão e origem, em qualquer ordem. Se faltar um dos pacotes, repete a descoberta.
+Não existe ACK adicional de sincronização. Revisões na mesma época preservam
+operações compatíveis no buffer; eleição ou mudança de época suspende e aguarda
+os trabalhadores antes de limpar as pendências.
+
+### 7.3. Eleição e limite da recuperação implementada
+
+O nó mantém FE e RM sobre a mesma instância de `EstadoServidor`. Ao detectar
+falha do FE ou receber uma eleição, suspende o serviço anterior. O anel escolhe
+o maior IP participante, pulando sucessores que não confirmam.
+
+O eleito consulta snapshots dos participantes encontrados pelo anel. A nova
+mensagem `CONSULTA_ESTADO` tem tipo 16, época da eleição e ID do eleito; nenhum
+tipo anterior foi renumerado. Sua resposta reutiliza `ESTADO`, com a época
+consultada e revisão zero, reservada a essa consulta.
+
+O eleito só ativa o frontend se todos responderem com sequência, soma e tabela
+de resultados por sessão iguais. Sessões ainda sem operações são desconsideradas
+na comparação. Em seguida, envia estado e visão aos RMs. Os demais nós repetem a
+descoberta do eleito se algum desses pacotes se perder.
+
+Se faltar resposta ou houver divergência, aparece `sincronizacao_bloqueada`,
+novas somas permanecem bloqueadas e a consulta é repetida após uma pausa de um
+segundo. Participantes não são removidos para forçar igualdade. Não há reconciliação
+de prefixos diferentes: a queda do FE durante aplicação parcial pode deixar o
+serviço bloqueado. Essa é uma limitação deliberada do escopo acordado, e não uma
+garantia de continuidade para qualquer instante de falha.
+
+O estado permanece em memória. A transferência usa um único datagrama de até
+65.507 bytes; tabelas que ultrapassem esse tamanho exigem fragmentação na aplicação,
+ainda não implementada. O processamento normal não mantém um log por operação,
+mas a tabela de sessões cresce conforme novas sessões são registradas.
+
+### 7.4. Alterações fora do RM
+
+- `cluster/no.py`: coordenação, sockets, descoberta e troca de papéis.
+- `cluster/transporte_replica.py`: respostas e NACKs no protocolo existente.
+- `servidor.py`: execução padrão do cluster; modo antigo com `--parte1`.
+- `cluster/frontend.py`: prazo padrão de 100 ms e NACK de RM à frente do prefixo
+  confirmado também recebe snapshot. Sequenciamento e quórum foram preservados.
+- `config.py` e `.env`: parâmetros acordados e novo limite do buffer.
+- `cmn/protocolo.py`: consulta de estado após eleição, sem modificar codecs anteriores.
+- `cluster/eleicao/heartbeat.py`: espera com recepção também no FE, validação do
+  líder monitorado e detecção de outro FE.
+- `cluster/eleicao/fsm.py`: uma chamada repetida para entrar em eleição não conclui
+  a eleição implicitamente; a conclusão exige `eleicao_terminou=True`.
+- `cmn/interface.py`: eventos do RM pela fila de saída já existente.
+- Testes antigos da Parte 1 usam `--parte1`; testes com relógio controlado e prazo
+  de 50 ms agora declaram esse prazo explicitamente.
+
+Os arquivos de rascunho na raiz de `src` não são importados pelo cluster. O teste
+antigo `test_integracao_cluster.py` também é um rascunho e não integra o runner oficial.
+
+### 7.5. Validação
+
+```bash
+python3 -m src.testes.teste_cluster
 python3 -m src.testes.teste_cluster --udp
 ```
 
-`servidor.py` ainda executa a Parte 1. As réplicas que calculam somas nos testes
-do FE são simuladas. A suíte cobre espera por todos os RMs, prazo absoluto,
-remoção e retorno, divergências, deduplicação, concorrência e redescoberta do cliente.
+A suíte mantém os testes existentes e acrescenta o RM real com ordenação,
+duplicatas, buffer cheio, NACK, snapshots, revisões e suspensão. Também exercita
+FE e dois RMs reais em memória com perda e duplicação, além da decisão de
+recuperação com estados iguais, divergentes ou respostas ausentes.
 
-Com `--udp`, também testa a descoberta real entre FE e RM, transferência de estado,
-repetição após perda de um dos pacotes e chegada da topologia antes do estado.
-O anel real é testado em unicast local, elegendo o maior IP que responde,
-consultando um ID marcado como inativo e elegendo o único sobrevivente.
-O transporte também é testado com cliente e RM simulado comunicando por UDP:
-pedido duplicado, operação/resposta perdida, recuperação por NACK preservando a
-deduplicação e voto com IP incompatível. Um teste adicional envia uma operação
-por multicast real em loopback. Em 22/11/2026, os 105 testes passaram no Windows.
-
-A main já contém descoberta, heartbeat, anel e os codecs de estado/topologia.
-Ainda falta conectá-los à FSM no programa principal e à replicação de somas.
-O exemplo manual `test/eleicao/test_anel.py` usa serviços FE/RM simplificados;
-não demonstra a soma replicada com clientes durante a troca de líder.
-Os testes locais não validam multicast no laboratório, tempos de detecção por
-heartbeat nem a recuperação completa do serviço após queda do FE. A demonstração
-Linux com todos os serviços integrados permanece necessária.
+Com `--udp`, três processos Linux usam multicast e sockets reais para processar
+pedidos simultâneos, perder o FE, eleger outro, repetir um pedido sem somá-lo de
+novo e continuar a soma. Outro cenário derruba e reinicia uma réplica. Esses testes
+não substituem medição de vazão, consumo de threads e calibração dos tempos na rede
+do laboratório, nem demonstram recuperação de prefixos divergentes.
