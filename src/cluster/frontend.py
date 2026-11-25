@@ -251,8 +251,6 @@ class Frontend:
                     p = self._pendentes[self._por_cliente[chave]]
                     return 'pendente' if p.operacao.valor == valor else 'conflito'
                 else:
-                    if not self._visao.replicas:
-                        return 'sem_replicas'
                     if len(self._threads) >= self.config.max_pendentes:
                         return 'ocupado'
                     if self._seq == MASK64:
@@ -313,8 +311,14 @@ class Frontend:
             return True
 
     def _resultado(self, p):
-        if self._topologia_pendente or not self._visao.replicas:
+        if self._topologia_pendente:
             return None
+        if not self._visao.replicas:
+            # O único servidor aplica localmente, sempre sobre o prefixo confirmado.
+            # Com RMs ativos, o FE continua exigindo votos e não soma por conta própria.
+            if p.operacao.seq != self.dados.num_reqs + 1:
+                return None
+            return (p.operacao.seq, (self.dados.total_sum + p.operacao.valor) & MASK64)
         if not self._visao.replicas <= p.respostas.keys() | p.divergentes:
             return None
         votos = Counter(p.respostas.values())

@@ -155,10 +155,12 @@ class TestFrontend(unittest.TestCase):
         self.enviar()
         self.assertEqual(self.t.acks.get(timeout=1)[2].total_sum, 10)
 
-    def test_sem_replicas_nao_aceita(self):
+    def test_sem_replicas_atende_com_estado_local(self):
         self.fe.suspender()
         self.fe.ativar(self.v.com_ativos(set(), visao=2), EstadoRecuperado(0, 0, {}))
-        self.assertEqual(self.enviar(), 'sem_replicas')
+        self.assertEqual(self.enviar(), 'nova')
+        self.assertEqual(self.t.acks.get(timeout=2)[2], ResultadoCliente(1, 10, 1, 10))
+        self.assertTrue(self.t.operacoes.empty())
         self.assertTrue(self.fe.receber_descoberta(self.addr, self.sessao))
 
     def test_limite_nao_cria_buraco(self):
