@@ -4,6 +4,7 @@ import time
 
 import src.cmn.protocolo as P
 from src.cluster.eleicao.fsm import FSMEleicao
+from src.config import parametros_cluster
 from src.utils import log
 
 
@@ -12,26 +13,28 @@ class Heartbeat:
     Heartbeat em UMA thread com UM socket (o socket multicast).
 
       - FE: envia hb_fe ao grupo a cada `intervalo`.
-            Se receber hb_fe de OUTRO FE, entra em eleição.
       - RM: só escuta. Se ficar `limite` sem receber hb_fe, entra em eleição.
     """
 
     TAM_RECV = 2048
     TAM_TOKEN = 4
 
-    def __init__(self, fsm, sock, grupo, intervalo=0.5, tentativas=3,
+    def __init__(self, fsm, sock, grupo, intervalo=None, tentativas=None,
                  frontend=None, evento=None):
         self.fsm = fsm
         self.frontend = frontend
         self.evento = evento or (lambda *args, **kwargs: None)
         self.sock = sock                    # ligado ao grupo, com IP_ADD_MEMBERSHIP
         self.grupo = grupo                  # (ip_multicast, porta)
-        self.intervalo = intervalo
-        self.limite = intervalo * tentativas
+
+        config = parametros_cluster()
+        self.intervalo = intervalo if intervalo else config.heartbeat_s
+        self.limite = self.intervalo * tentativas if tentativas else \
+                      self.intervalo * config.heartbeat_tentativas
 
         # Identifica este nó dentro do hb_fe, para ignorar o próprio multicast
         self.token = os.urandom(self.TAM_TOKEN)
-        log(f"token: {self.token}")
+        log(f"token: {self.token}", prefix="DEBUG")
 
         self.send = P.make_sender(sock)
 
@@ -50,7 +53,7 @@ class Heartbeat:
     # ------------------------------------------------------------------
     def _envia_hb(self):
         self.send(P.pack_hb_fe(self.token), self.grupo)
-        log("hb_fe enviado")
+        log("hb_fe enviado", prefix="TRACE")
 
     # ------------------------------------------------------------------
     def _trata(self, estado, data, addr, agora):

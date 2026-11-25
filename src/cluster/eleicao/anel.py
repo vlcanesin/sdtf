@@ -10,6 +10,7 @@ import threading
 
 import src.cmn.protocolo as P
 from src.utils import log, id_para_ip
+from src.config import parametros_cluster
 
 
 def membros_da_visao(estado):
@@ -24,8 +25,17 @@ def epoca_da_visao(estado):
 
 
 class EleicaoAnel:
+    """
+    Implementa o algoritmo de eleição em anel (Chang & Roberts).
+    - Implementa um sistema de timeout para identificar nós que estão inativos.
+    - Ao invés de apenas o maior ID ser propagado, todos os IDs são propagados
+      para permitir a atualização da topologia.
+    - Garante que o eleito é o primeiro a sair, evitando timeouts de heartbeat
+      que pudessem ocorrer caso um RM começasse a funcionar antes de um FE.
+    """
+
     def __init__(self, meu_id, sock, porta, membros, epoca_visao, ao_eleito,
-                 entrar=None, timeout_ack=0.3, tentativas=3):
+                 entrar=None, timeout_ack=None, tentativas=None):
         self.id = meu_id
         self.sock = sock
         self.porta = porta
@@ -33,8 +43,10 @@ class EleicaoAnel:
         self._epoca_visao = epoca_visao
         self._ao_eleito = ao_eleito
         self._entrar = entrar
-        self.timeout_ack = timeout_ack
-        self.tentativas = tentativas
+
+        config = parametros_cluster()
+        self.timeout_ack = timeout_ack if timeout_ack else config.timeout_eleicao_s
+        self.tentativas = tentativas if tentativas else config.eleicao_tentativas
 
         self._lock = threading.RLock()
         self._parar = threading.Event()
@@ -72,10 +84,10 @@ class EleicaoAnel:
             self.terminou.clear()
         if not ja_ativa and entrar and self._entrar:
             self._entrar()
-        log(f"[ANEL] iniciando eleição época {epoca}")
+        log(f"[ANEL] iniciando eleição época {epoca}", prefix="TRACE")
         pkt = P.pack_anel_eleicao(epoca, self.id, [self.id])
         if self._enviar(P.ANEL_ELEICAO, epoca, self.id, pkt) is None:
-            log("[ANEL] sem sucessor vivo: elejo a mim mesmo")
+            log("[ANEL] sem sucessor vivo: elejo a mim mesmo", prefix="TRACE")
             self._decidir(epoca, self.id, (self.id,))
             self._concluir(epoca, self.id, (self.id,))
         return True
@@ -156,7 +168,7 @@ class EleicaoAnel:
                 self.ativa, entrar = True, True
                 self.terminou.clear()
         if entrar and self._entrar:
-            log("[ANEL] mensagem de eleição recebida: entrando na eleição")
+            log("[ANEL] mensagem de eleição recebida: entrando na eleição", prefix="TRACE")
             self._entrar()
 
         ids = tuple(sorted(set(ids)))
@@ -199,7 +211,7 @@ class EleicaoAnel:
             self.ativa = False
             self.terminou.set()
         log(f"[ANEL] época {epoca}: líder={id_para_ip(lider)} "
-            f"ativos={[id_para_ip(i) for i in sorted(ids)]}")
+            f"ativos={[id_para_ip(i) for i in sorted(ids)]}", prefix="TRACE")
         self._ao_eleito(epoca, lider, tuple(ids))
 
     def __str__(self):
